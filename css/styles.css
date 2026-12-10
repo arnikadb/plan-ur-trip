@@ -543,3 +543,8 @@ input[type=date].hand-in, input[type=time].hand-in { font-size: 13px; }
 .capture-mode .early .addbtn { display: none; }
 
 @media (max-width: 700px) { .steps { grid-template-columns: 1fr; } }
+
+.auth-err.ok { color: var(--blue-ink); }
+.modal-card .switch { margin: 16px 0 0; border-top: 1px dotted var(--rule); padding-top: 12px; }
+.modal-card label small { text-transform: none; letter-spacing: 0; font-family: var(--type); font-weight: 400; color: var(--ink-soft); }
+.rubber:disabled { opacity: .35; cursor: not-allowed; transform: rotate(-3deg); }

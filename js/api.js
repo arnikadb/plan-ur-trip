@@ -10,11 +10,17 @@ export const backendConfigured = () => !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_
 export function getSupabase() {
   if (!backendConfigured()) return Promise.resolve(null);
   if (!supaPromise) {
-    supaPromise = import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm")
+    // bundled copy first (js/vendor/supabase.js); CDN only as a fallback
+    supaPromise = (window.supabase?.createClient ? Promise.resolve(window.supabase) : Promise.reject(new Error("bundled supabase.js missing")))
       .then(({ createClient }) => createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY))
-      .catch((e) => { console.error(e); return null; });
+      .catch((e) => { console.error("Supabase failed to load", e); supaPromise = null; return null; });
   }
   return supaPromise;
+}
+export async function requireSupabase() {
+  const s = await getSupabase();
+  if (!s) throw new Error("Couldn't connect to the account service. Check your connection (or an ad blocker) and refresh.");
+  return s;
 }
 
 async function call(body) {

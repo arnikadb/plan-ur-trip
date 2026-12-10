@@ -163,8 +163,12 @@ Deno.serve(async (req) => {
   if (ALLOWED.length && (!origin || !ALLOWED.includes(origin))) return json({ error: "origin not allowed" }, 403, headers);
   if (!KEY) return json({ error: "server missing GOOGLE_MAPS_API_KEY secret" }, 500, headers);
 
+  // small, well-formed JSON only
+  const raw = await req.text();
+  if (raw.length > 32_000) return json({ error: "request too large" }, 413, headers);
   let payload: any;
-  try { payload = await req.json(); } catch { return json({ error: "bad json" }, 400, headers); }
+  try { payload = JSON.parse(raw); } catch { return json({ error: "bad json" }, 400, headers); }
+  if (!payload || typeof payload !== "object") return json({ error: "bad request" }, 400, headers);
 
   const actions: any[] = Array.isArray(payload?.batch) ? payload.batch.slice(0, 25) : [payload];
   // count how many Google calls this request will make (stations may use up to 3)

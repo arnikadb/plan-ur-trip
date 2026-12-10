@@ -54,3 +54,42 @@ grant execute on function public.bump_api_hits(text, int) to service_role;
 revoke all on table public.trips from anon, authenticated;
 grant select, insert, update, delete on table public.trips to authenticated;
 revoke all on table public.api_hits from anon, authenticated;
+
+-- 4. Hard limits enforced by the database itself (on top of the app's own cleaning)
+alter table public.trips
+  add constraint trips_title_len check (char_length(title) between 1 and 120),
+  add constraint trips_data_is_object check (jsonb_typeof(data) = 'object'),
+  add constraint trips_data_size check (pg_column_size(data) <= 2000000);
+
+-- user_id is always the signed-in user, and can't be changed later
+create or replace function public.trips_force_owner() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  new.user_id := auth.uid();
+  if new.user_id is null then raise exception 'not signed in'; end if;
+  return new;
+end $$;
+create trigger trips_owner before insert on public.trips for each row execute function public.trips_force_owner();
+
+create or replace function public.trips_keep_owner() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.user_id <> old.user_id then raise exception 'owner cannot change'; end if;
+  return new;
+end $$;
+create trigger trips_owner_locked before update on public.trips for each row execute function public.trips_keep_owner();
+
+-- at most 200 trips per account
+create or replace function public.trips_limit_per_user() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if (select count(*) from public.trips where user_id = auth.uid()) >= 200 then
+    raise exception 'trip limit reached';
+  end if;
+  return new;
+end $$;
+create trigger trips_limit before insert on public.trips for each row execute function public.trips_limit_per_user();
+
+revoke all on function public.trips_force_owner() from public, anon, authenticated;
+revoke all on function public.trips_keep_owner() from public, anon, authenticated;
+revoke all on function public.trips_limit_per_user() from public, anon, authenticated;

@@ -64,7 +64,7 @@ function normalise(x) {
 
 /** Read an .xlsx / .xls file (our template or any sheet with a "Place" column). */
 export async function parseWorkbook(buf) {
-  const XLSX = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+  const XLSX = await import("./vendor/xlsx.mjs");
   const wb = XLSX.read(buf, { type: "array" });
   const order = [...wb.SheetNames].sort((a, b) => (/itinerary/i.test(b) ? 1 : 0) - (/itinerary/i.test(a) ? 1 : 0)).filter((n) => !/^(example|how to use)$/i.test(n)).sort((a, b) => (/master/i.test(b) ? 1 : 0) - (/master/i.test(a) ? 1 : 0));
   for (const name of order) {

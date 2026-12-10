@@ -10,6 +10,7 @@ import * as store from "./store.js";
 import { toICS, toImage, mapsLinks, download, safeName, dayLabel } from "./exporter.js";
 import { parseHoursText } from "./hours.js";
 import { attachAutocomplete } from "./autocomplete.js";
+import { sanitizeTrip, safeUrl } from "./sanitize.js";
 import { icon, slotIcon, postmark, star, clip, seaScene } from "./svg.js";
 
 /* ---------- helpers ---------- */
@@ -177,7 +178,7 @@ $("#setupForm").onsubmit = async (e) => {
     t.draft = readDraft(); // keep the original list so they can go back and add more
     if (draftRemoteId) t.remoteId = draftRemoteId;
     openTrip(t);
-    if (user && t.remoteId) store.saveRemote(t).catch(() => {});
+    if (user && t.remoteId) store.saveRemote(sanitizeTrip(t)).catch(() => {});
   } catch (ex) {
     console.error(ex);
     show("setup"); err.textContent = ex.message || "Something went wrong."; err.hidden = false;
@@ -187,7 +188,7 @@ $("#setupForm").onsubmit = async (e) => {
 $("#setupSave").onclick = async () => {
   saveDraftLocal();
   if (!user) { toast(backendConfigured() ? "Saved in this browser. Sign in to keep it in your account." : "Saved in this browser."); return; }
-  try { draftRemoteId = await store.saveRemote(draftTrip()); saveDraftLocal(); toast("Saved to your account. Come back and keep adding any time."); }
+  try { draftRemoteId = await store.saveRemote(sanitizeTrip(draftTrip())); saveDraftLocal(); toast("Saved to your account. Come back and keep adding any time."); }
   catch (e) { toast("Couldn't save: " + e.message, 4000); }
 };
 $("#noteSignIn").onclick = () => { if (!backendConfigured()) return noBackend(); showAuth(); };
@@ -223,7 +224,7 @@ async function buildTrip({ destination, start, end, dayStart, hotel, items, demo
       periods: r.periods || parseHoursText(it.hoursText) || null, weekdayText: r.weekdayText || null,
       hoursFrom: r.periods ? "google" : (parseHoursText(it.hoursText) ? "you" : null), hoursText: it.hoursText || null,
       booking: !!it.booking, pinDay: it.day ? it.day - 1 : null, order: it.order || null,
-      region: r.region || null, state: r.state || null, country: r.country || null, mapsUrl: r.mapsUrl || null, placeId: r.placeId || null,
+      region: r.region || null, state: r.state || null, country: r.country || null, mapsUrl: safeUrl(r.mapsUrl), placeId: r.placeId || null,
       category: it.category || categoryFromTypes(r.types, r.primaryType),
       visitMins: it.minutes || defaultVisit(r.types, r.primaryType),
       notes: it.notes || null,
@@ -260,7 +261,9 @@ async function buildTrip({ destination, start, end, dayStart, hotel, items, demo
 }
 
 /* ================= OPEN / COMMIT ================= */
-function openTrip(t) {
+function openTrip(raw) {
+  let t;
+  try { t = sanitizeTrip(raw); } catch (e) { toast(e.message, 4500); return; }
   if (t.stage === "setup") { // a list still being written
     draftRemoteId = t.remoteId || null;
     fillDraft({ ...t.draft, draftRemoteId });
@@ -356,7 +359,7 @@ async function addPlaces(items) {
     added.push({
       id: uid(), name: r.name || it.name, inputName: it.name, address: r.address, lat: r.lat, lng: r.lng,
       suburb: r.suburb || it.area || "Other", types: r.types || [], primaryType: r.primaryType || null,
-      periods: r.periods || parseHoursText(it.hoursText) || null, weekdayText: r.weekdayText || null, mapsUrl: r.mapsUrl || null, placeId: r.placeId || null,
+      periods: r.periods || parseHoursText(it.hoursText) || null, weekdayText: r.weekdayText || null, mapsUrl: safeUrl(r.mapsUrl), placeId: r.placeId || null,
       hoursFrom: r.periods ? "google" : (parseHoursText(it.hoursText) ? "you" : null), hoursText: it.hoursText || null,
       booking: !!it.booking, pinDay: it.day ? it.day - 1 : null, region: r.region || null, state: r.state || null,
       category: it.category || categoryFromTypes(r.types, r.primaryType), visitMins: it.minutes || defaultVisit(r.types, r.primaryType), notes: it.notes || null,
@@ -376,7 +379,7 @@ async function addPlaces(items) {
   trip.draft.itinerary = [trip.draft.itinerary, ...items.map((it) => it.name)].filter(Boolean).join("\n");
   if (missed.length) trip.notFound = [...(trip.notFound || []), ...missed];
   commit();
-  if (user && trip.remoteId) store.saveRemote(trip).catch(() => {});
+  if (user && trip.remoteId) store.saveRemote(sanitizeTrip(trip)).catch(() => {});
   return { added: added.length, dupes, missed: missed.length };
 }
 
@@ -935,20 +938,81 @@ $("#tripsBtn").onclick = () => {
   const o = $("#openLocal"); if (o) o.onclick = () => { closeModal(); openTrip(t); };
   const g = $("#goSignIn"); if (g) g.onclick = showAuth;
 };
-function showAuth() {
-  openModal(`<h3>save your trips</h3>
-    <p>Optional. Without an account your trip stays in this browser and you can still export it.</p>
-    <label><span>Email</span><input id="aEmail" type="email" autocomplete="email"></label>
-    <label><span>Password</span><input id="aPass" type="password" autocomplete="current-password" minlength="6"></label>
-    <div class="row"><button class="rubber small" id="aIn">sign in</button><button class="navlink" id="aUp">Create account</button><button class="typelink" id="aMagic">email me a link instead</button></div>
-    <p class="note err" id="aErr"></p>`);
-  const go = (fn, ok) => async () => {
-    try { await fn($("#aEmail").value.trim(), $("#aPass").value); if (ok) { $("#aErr").style.color = "var(--blue-ink)"; $("#aErr").textContent = ok; } else closeModal(); }
-    catch (e) { $("#aErr").textContent = e.message; }
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
+const cleanEmail = (v) => String(v || "").trim().toLowerCase().slice(0, 254);
+function authError(e) {
+  const m = String(e?.message || e || "");
+  if (/invalid login/i.test(m)) return "That email and password don't match. Check them, or create an account.";
+  if (/not confirmed/i.test(m)) return "Confirm your email first: check your inbox for the link we sent.";
+  if (/already registered|already exists/i.test(m)) return "There's already an account with that email. Sign in instead.";
+  if (/rate limit|too many/i.test(m)) return "Too many tries. Wait a minute and try again.";
+  if (/password/i.test(m)) return m;
+  return m || "Something went wrong. Try again.";
+}
+function wireForm(form, check, submit) {
+  const btn = form.querySelector('[type="submit"]'), err = form.querySelector(".auth-err");
+  const update = () => { btn.disabled = !!check(); };
+  form.addEventListener("input", () => { err.textContent = ""; update(); });
+  update();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const problem = check(); if (problem) { err.textContent = problem; return; }
+    btn.disabled = true; err.textContent = ""; err.classList.remove("ok");
+    try { const ok = await submit(); if (ok) { err.classList.add("ok"); err.textContent = ok; } }
+    catch (ex) { err.textContent = authError(ex); }
+    finally { update(); }
+  });
+}
+function showAuth() { showSignIn(); }
+function showSignIn() {
+  openModal(`<h3>sign in</h3>
+    <p>Save your trips to your account and pick them up on any device. Optional: without an account your trip stays in this browser.</p>
+    <form id="signInForm" novalidate>
+      <label><span>Email</span><input id="siEmail" type="email" autocomplete="email" maxlength="254" required></label>
+      <label><span>Password</span><input id="siPass" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <div class="row"><button class="rubber small" type="submit">sign in</button><button type="button" class="typelink" id="siMagic">forgot it? email me a sign-in link</button></div>
+      <p class="note err auth-err" role="alert"></p>
+    </form>
+    <p class="switch">New here? <button type="button" class="typelink" id="toSignUp">Create an account</button></p>`);
+  const f = $("#signInForm");
+  wireForm(f, () => {
+    if (!EMAIL_RE.test(cleanEmail($("#siEmail").value))) return "Enter your email address.";
+    if (!$("#siPass").value) return "Enter your password.";
+    return null;
+  }, async () => { await store.signIn(cleanEmail($("#siEmail").value), $("#siPass").value); closeModal(); toast("Signed in"); return null; });
+  $("#siMagic").onclick = async () => {
+    const em = cleanEmail($("#siEmail").value), err = f.querySelector(".auth-err");
+    if (!EMAIL_RE.test(em)) { err.textContent = "Type your email above first, then tap the link again."; return; }
+    try { await store.magicLink(em); err.classList.add("ok"); err.textContent = "Sign-in link sent. Check your inbox."; }
+    catch (ex) { err.classList.remove("ok"); err.textContent = authError(ex); }
   };
-  $("#aIn").onclick = go(store.signIn);
-  $("#aUp").onclick = go(store.signUp, "Check your email to confirm, then sign in.");
-  $("#aMagic").onclick = go((e) => store.magicLink(e), "Link sent. Check your inbox.");
+  $("#toSignUp").onclick = showSignUp;
+  $("#siEmail").focus();
+}
+function showSignUp() {
+  openModal(`<h3>create an account</h3>
+    <p>So your trips are saved and you can keep adding to them from anywhere.</p>
+    <form id="signUpForm" novalidate>
+      <label><span>Email</span><input id="suEmail" type="email" autocomplete="email" maxlength="254" required></label>
+      <label><span>Password <small>(at least 8 characters, with a letter and a number)</small></span><input id="suPass" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      <label><span>Type it again</span><input id="suPass2" type="password" autocomplete="new-password" maxlength="128" required></label>
+      <div class="row"><button class="rubber small" type="submit">create account</button></div>
+      <p class="note err auth-err" role="alert"></p>
+    </form>
+    <p class="switch">Already have one? <button type="button" class="typelink" id="toSignIn">Sign in</button></p>`);
+  wireForm($("#signUpForm"), () => {
+    const pw = $("#suPass").value;
+    if (!EMAIL_RE.test(cleanEmail($("#suEmail").value))) return "Enter a valid email address.";
+    if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "Password needs 8+ characters, with at least one letter and one number.";
+    if (pw !== $("#suPass2").value) return "The two passwords don't match.";
+    return null;
+  }, async () => {
+    const r = await store.signUp(cleanEmail($("#suEmail").value), $("#suPass").value);
+    if (r?.session) { closeModal(); toast("Account created, you're signed in"); return null; }
+    return "Nearly there: we've emailed you a link to confirm your account. Click it, then sign in.";
+  });
+  $("#toSignIn").onclick = showSignIn;
+  $("#suEmail").focus();
 }
 async function showMyTrips() {
   openModal(`<h3>my trips</h3><p>${h(user.email)}</p><ul class="trip-list" id="tList"><li>loading...</li></ul>
@@ -966,7 +1030,7 @@ async function showMyTrips() {
 async function saveTrip() {
   store.local.save(trip);
   if (!user) { toast(backendConfigured() ? "Saved in this browser. Sign in to keep it across devices." : "Saved in this browser."); return; }
-  try { trip.remoteId = await store.saveRemote(trip); store.local.save(trip); toast("Saved to your account"); }
+  try { trip.remoteId = await store.saveRemote(sanitizeTrip(trip)); store.local.save(trip); toast("Saved to your account"); }
   catch (e) { toast("Couldn't save: " + e.message, 4000); }
 }
 
