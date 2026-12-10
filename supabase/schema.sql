@@ -48,3 +48,9 @@ grant execute on function public.bump_api_hits(text, int) to service_role;
 
 -- optional tidy-up: delete rate-limit rows older than a day (run occasionally or via pg_cron)
 -- delete from public.api_hits where bucket < now() - interval '1 day';
+
+-- 3. Table privileges: signed-in users get only what the app needs on trips
+--    (RLS above still limits them to their own rows); nobody in a browser can touch api_hits.
+revoke all on table public.trips from anon, authenticated;
+grant select, insert, update, delete on table public.trips to authenticated;
+revoke all on table public.api_hits from anon, authenticated;

@@ -386,7 +386,7 @@ export function organise(trip) {
 }
 
 /* ---------- re-ordering when places change ---------- */
-export function rebuildSuburbs(trip, palette = 7) {
+export function rebuildSuburbs(trip, palette = 10) {
   const sights = trip.places.filter((p) => !p.removed);
   const names = [...new Set(sights.map((p) => p.suburb || "Other"))];
   const old = Object.fromEntries((trip.suburbs || []).map((s) => [s.name, s]));

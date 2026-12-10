@@ -23,8 +23,12 @@ const centroidOf = (ps) => ps.length ? { lat: ps.reduce((a, p) => a + p.lat, 0) 
 const closedDaysTxt = (p) => { if (!p.periods) return "hours n/a"; const c = [1, 2, 3, 4, 5, 6, 0].filter((d) => closedOn(p, d)); return c.length ? `shut ${c.map((d) => WD[d]).join("/")}` : "open daily"; };
 const openLabel = (v) => /^(open|closed)/.test(v) ? v : `open ${v}`;
 const CAT_LABEL = { sight: "see / do", cafe: "cafe", lunch: "lunch", dinner: "dinner" };
-const COLORS = ["blush", "powder", "sage", "butter", "lilac", "peach", "mint"];
-const HEX = { blush: "#f0b9c6", powder: "#c6d9ec", sage: "#bfcca3", butter: "#f2e0a0", lilac: "#d6c7e6", peach: "#f4c7a6", mint: "#c3e0d0" };
+// every suburb gets its own colour; its tickets, folder, pins and timeline bars all match (assets/tickets/c*.webp)
+const COLORS = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9"];
+const HEX = {c0: "#f3a2b4", c1: "#6fa999", c2: "#e3b24f", c3: "#b39ac8", c4: "#86b1dc", c5: "#a7c67f", c6: "#ef8460", c7: "#7f87d6", c8: "#c47fb6", c9: "#5f97ad"};
+const DAY_TICKETS = ["01", "03", "05", "02", "11", "14", "15"];
+const SLOT_TICKET = { cafe: "b-yellow", lunch: "b-green", dinner: "b-pink" };
+const tk = (name) => `assets/tickets/${name}.webp`;
 const col = (sub) => COLORS[(sub?.color ?? 0) % COLORS.length];
 const DENOMS = ["40c", "65c", "$1", "45c", "70c", "$2", "55c"];
 
@@ -57,11 +61,7 @@ function flyPlane() {
 }
 
 /* ---------- static decoration ---------- */
-$("#homeScene").innerHTML = seaScene();
-$("#homeStars").innerHTML = [[8, 6, 30], [52, 4, 22], [90, 44, 34], [30, 84, 26], [70, 90, 20], [4, 58, 18]]
-  .map(([x, y, n]) => `<span style="position:absolute;left:${x}%;top:${y}%">${star(n)}</span>`).join("");
-$("#tipsClip").innerHTML = clip(60);
-const setPostmark = () => { $("#destPostmark").innerHTML = postmark(($("#destination").value || "where to").toUpperCase().slice(0, 18), "PAR AVION", "", { size: 78 }); };
+const setPostmark = () => { $("#destPostmark").innerHTML = postmark(($("#destination").value || "where to").split(",")[0].trim().toUpperCase().slice(0, 13), "PAR AVION", "", { size: 78 }); };
 $("#destination").addEventListener("input", setPostmark);
 
 /* ================= HOME + SETUP ================= */
@@ -125,7 +125,7 @@ $("#setupForm").onsubmit = async (e) => {
   if (uploadedItems) parsed.items.forEach((it) => { const u = uploadedItems.find((x) => x.name === it.name); if (u) Object.assign(it, { notes: u.notes, hoursText: u.hoursText, booking: u.booking, day: u.day, order: u.order, area: it.area || u.area }); });
   if (!demoMode && !backendConfigured()) { err.textContent = "Lookups need the Supabase backend connected (see README). Try the demo data to play with it now."; err.hidden = false; return; }
   await flyPlane();
-  $("#loadPostmark").innerHTML = postmark(($("#destination").value || "trip").toUpperCase().slice(0, 18), parseDate(s).toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase(), "", { size: 90, color: "var(--red-ink)" });
+  $("#loadPostmark").innerHTML = postmark(($("#destination").value || "trip").split(",")[0].trim().toUpperCase().slice(0, 13), parseDate(s).toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase(), "", { size: 90, color: "var(--red-ink)" });
   show("loading");
   try {
     const t = await buildTrip({ destination: $("#destination").value.trim(), start: s, end: en, dayStart: $("#dayStart").value || "09:00", hotel: $("#hotel").value.trim(), items: parsed.items, demo: demoMode });
@@ -384,7 +384,7 @@ function postcard(s, opts = {}) {
     if (it.kind === "leg") return legHTML(it, "tl legrow", idx);
     if (it.kind === "extra") {
       return `<div class="tl ${it.closed ? "closed" : ""}"><span class="t">${fmt(it.t)}</span>
-        <div class="slot-filled extra"><div><div class="nm">${slotIcon(it.place.category, 14)} <span data-place="${it.place.id}">${h(it.place.name)}</span><button class="xmini" data-unextra="${it.place.id}" data-day="${idx}" aria-label="remove">${icon.x(10)}</button></div>
+        <div class="slot-filled extra"><img class="mini-tk" src="${tk("b-blue")}" alt="" /><div><div class="nm"><span data-place="${it.place.id}">${h(it.place.name)}</span><button class="xmini" data-unextra="${it.place.id}" data-day="${idx}" aria-label="remove">${icon.x(10)}</button></div>
         <div class="mt">on the way${hoursOn(it.place, s.wd) ? ` · ${h(openLabel(hoursOn(it.place, s.wd)))}` : ""}${it.warn ? ` · ${h(it.warn)}` : ""}</div></div></div></div>`;
     }
     if (it.kind === "station") return `<div class="tl station"><span class="t">${fmt(it.t)}</span><div class="what" style="border-left-color:${HEX[col(it.suburb)]}"><div class="nm">${it.station.kind === "custom" ? icon.pin(14) : icon.tram(14)} ${h(it.station.name)}</div><div class="mt">leave from here · ${h(it.suburb.name)}</div></div></div>`;
@@ -397,7 +397,7 @@ function postcard(s, opts = {}) {
     }
     if (it.kind === "food") {
       return `<div class="tl ${it.closed ? "closed" : ""}"><span class="t">${fmt(it.t)}</span>
-        <div class="slot-filled" data-slot="${it.slot.key}" data-day="${idx}"><div><div class="nm">${slotIcon(it.slot.key, 14)} ${h(it.place.name)}<button class="xmini" data-clearslot="${it.slot.key}" data-day="${idx}" title="clear" aria-label="clear">${icon.x(10)}</button></div>
+        <div class="slot-filled" data-slot="${it.slot.key}" data-day="${idx}"><img class="mini-tk" src="${tk(SLOT_TICKET[it.slot.key])}" alt="" /><div><div class="nm">${h(it.place.name)}<button class="xmini" data-clearslot="${it.slot.key}" data-day="${idx}" title="clear" aria-label="clear">${icon.x(10)}</button></div>
         <div class="mt">${it.slot.label}${hoursOn(it.place, s.wd) ? ` · ${h(openLabel(hoursOn(it.place, s.wd)))}` : ""}${it.warn ? ` · ${h(it.warn)}` : ""}</div></div></div></div>`;
     }
     if (it.kind === "slot") {
@@ -422,7 +422,7 @@ function postcard(s, opts = {}) {
         <div class="pc-to">to: ${toLine || "<span style='opacity:.5'>drag a stamp here</span>"}</div>
       </div>
       <div class="stamp-spot">
-        <span class="stamp"><span class="stamp-inner" style="background:${HEX[COLORS[idx % COLORS.length]]}"><small>day</small><b>${idx + 1}</b><small>${DENOMS[idx % DENOMS.length]}</small></span></span>
+        <span class="day-ticket"><img src="${tk("v-" + DAY_TICKETS[idx % DAY_TICKETS.length])}" alt="" /><span><small>day</small><b>${idx + 1}</b></span></span>
         ${postmark(WD[s.wd].toUpperCase() + " · " + d.toLocaleDateString("en-AU", { month: "short" }).toUpperCase(), String(d.getFullYear()), String(d.getDate()), { size: 70, waves: false })}
       </div>
     </div>
@@ -629,7 +629,7 @@ window.addEventListener("resize", () => setTrayH(trayH, false));
 function renderTray() {
   const tray = $("#tray");
   const subs = trip.suburbs.filter((s) => s.order.some((id) => !placeById(trip, id)?.removed));
-  const stampHTML = (attrs, bg, title, sub, denom, assigned) => `<div class="drag-stamp ${assigned ? "assigned" : ""}" ${attrs}><span class="stamp"><span class="stamp-inner" style="background:${bg}"><b>${h(title)}</b><small>${h(sub)}</small></span></span><span class="denom">${denom}</span></div>`;
+  const stampHTML = (attrs, color, title, sub) => `<div class="drag-ticket tk-s${COLORS.indexOf(color) % 4}" ${attrs} style="background-image:url(${tk(color)})"><b>${h(title)}</b><small>${h(sub)}</small></div>`;
   let body = "", total = 0, placed = 0;
   if (trip.mode === "suburb") {
     body = `<div class="tray-group"><div class="tray-stamps">` + subs.map((s, k) => {
@@ -637,8 +637,8 @@ function renderTray() {
       const ps = s.order.map((id) => placeById(trip, id)).filter((p) => p && !p.removed);
       const shutDays = [1, 2, 3, 4, 5, 6, 0].filter((d) => ps.some((p) => closedOn(p, d)));
       total++; if (on >= 0) { placed++; return ""; }
-      return stampHTML(`data-drag="suburb" data-id="${h(s.name)}"`, HEX[col(s)], s.name,
-        `${ps.length} stops${on >= 0 ? ` · day ${on + 1}` : ""}${shutDays.length ? ` · shut ${shutDays.map((d) => WD[d]).join("/")}` : ""}`, DENOMS[k % DENOMS.length], on >= 0);
+      return stampHTML(`data-drag="suburb" data-id="${h(s.name)}"`, col(s), s.name,
+        `${ps.length} stops${on >= 0 ? ` · day ${on + 1}` : ""}${shutDays.length ? ` · shut ${shutDays.map((d) => WD[d]).join("/")}` : ""}`);
     }).join("") + `</div></div>`;
   } else {
     body = subs.map((s) => {
@@ -648,7 +648,7 @@ function renderTray() {
       if (!left.length) return "";
       return `<div class="tray-group"><span class="tray-group-label f-${col(s)}">${h(s.name)}</span><div class="tray-stamps">${left.map((p, k) => {
         const on = -1;
-        return stampHTML(`data-drag="place" data-id="${p.id}"`, HEX[col(s)], p.name, `${dur(p.visitMins)} · ${closedDaysTxt(p)}`, DENOMS[k % DENOMS.length], on >= 0);
+        return stampHTML(`data-drag="place" data-id="${p.id}"`, col(s), p.name, `${dur(p.visitMins)} · ${closedDaysTxt(p)}`);
       }).join("")}</div></div>`;
     }).join("");
   }
@@ -662,7 +662,7 @@ function renderTray() {
   setTrayH(trayH, false);
 
   $$("[data-drag]", tray).forEach(wireDraggable);
-  $$(".drag-stamp", tray).forEach((c) => c.addEventListener("click", () => {
+  $$(".drag-ticket", tray).forEach((c) => c.addEventListener("click", () => {
     if (c.dataset.drag === "place") openPlacePanel(c.dataset.id); else openSuburbPanel(c.dataset.id);
   }));
   tray.querySelector("[data-traytoggle]").onclick = () => {

@@ -22,37 +22,29 @@
   <!-- 1. HOME -->
   <section class="screen active" id="screen-home">
     <div class="home-stage">
-      <div class="postcard-back home-card" aria-hidden="true">
-        <div class="pc-head"><span class="pc-small">This space for writing messages</span><span class="pc-title">POST CARD</span></div>
-        <div class="pc-split">
-          <p class="hand pc-msg">Send me your list of spots. I'll sort it by suburb, start you at the tram stop &amp; leave room for coffee. Wish you were here! xo</p>
-          <div class="pc-addr">
-            <div class="pc-stampbox"></div>
-            <p class="hand">to: you,</p><p class="hand">wherever you're going</p>
-          </div>
-        </div>
-      </div>
-
-      <figure class="polaroid home-pola" aria-hidden="true">
-        <span class="tape t1"></span>
-        <div class="pola-img" id="homeScene"></div>
-        <figcaption class="hand">wish you were here</figcaption>
-      </figure>
-
-      <div class="tag home-tag" aria-hidden="true">
-        <span class="tag-hole"></span>
-        <div class="tag-text"><b>Walk + Tram</b><span>no driving · est. 2026</span><span>made for wandering</span></div>
+      <div class="collage cards" aria-hidden="true">
+        <img class="pc-img pc-front" src="assets/postcard-front.webp" alt="" />
+        <img class="pc-img pc-back" src="assets/postcard-back.webp" alt="" />
       </div>
 
       <div class="home-title">
         <h1 class="script big">Plan ur</h1>
-        <button class="go-stamp" id="goBtn" aria-label="Go">
-          <span class="stamp-inner"><small>par avion</small><b>GO</b><small>air mail</small></span>
+        <button class="go-ticket" id="goBtn" aria-label="Go">
+          <img src="assets/ticket-stub.webp" alt="" />
+          <span class="go-mark">GO</span>
         </button>
-        <h1 class="script big">Trip!</h1>
+        <h1 class="script big">trip!</h1>
+        <button class="typelink resume" id="resumeBtn" hidden>resume last trip &rarr;</button>
       </div>
-      <button class="typelink resume" id="resumeBtn" hidden>resume last trip &rarr;</button>
-      <div id="homeStars"></div>
+
+      <div class="collage fan-wrap" aria-hidden="true">
+        <div class="fan">
+          <img class="pola p1" src="assets/polaroid-soho.webp" alt="" />
+          <img class="pola p2" src="assets/polaroid-times-square.webp" alt="" />
+          <img class="pola p3" src="assets/polaroid-staten.webp" alt="" />
+          <img class="pola p4" src="assets/polaroid-lower-east.webp" alt="" />
+        </div>
+      </div>
     </div>
   </section>
 
@@ -86,12 +78,13 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
         </div>
 
         <div class="card-foot">
-          <label class="file-stamp">
+          <label class="file-ticket">
             <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.txt,.json,.md" hidden />
-            <span class="perf"><span class="perf-in">upload file<small>.xlsx · .csv · .txt</small></span></span>
+            <img src="assets/tickets/v-15.webp" alt="" />
+            <span>upload<br>file<small>.xlsx .csv .txt</small></span>
           </label>
-          <a class="ticket" href="templates/itinerary-template.xlsx" download>
-            <span class="ticket-l">Excel</span><span class="ticket-r">download the<br>itinerary template</span>
+          <a class="excel-ticket" href="templates/itinerary-template.xlsx" download style="background-image:url(assets/tickets/h-mustard.webp)">
+            <span>download the excel<br>itinerary template</span>
           </a>
           <button type="button" class="typelink" id="demoBtn">or try demo data</button>
           <button class="rubber" type="submit">let's go</button>
@@ -100,9 +93,8 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
         <p class="note err" id="setupError" hidden></p>
       </div>
 
-      <aside class="tips tag">
-        <span class="tag-hole"></span>
-        <div class="clip-wrap" id="tipsClip"></div>
+      <aside class="tips">
+        <span class="tape tips-tape"></span>
         <p class="lbl">Little notes</p>
         <ul>
           <li><b>Name | address</b> if Google might get confused</li>
@@ -117,10 +109,11 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
   <!-- 3. LOADING -->
   <section class="screen" id="screen-loading">
     <div class="sky">
-      <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
-      <svg class="flightpath" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true"><path d="M-20 240 C 200 120, 380 280, 560 150 S 900 60, 1020 90" fill="none" stroke="#2b2622" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round"/></svg>
-      <div class="plane-fly">
-        <svg viewBox="0 0 120 70" width="150" aria-hidden="true"><g fill="#fbf6ea" stroke="#2b2622" stroke-width="1.8" stroke-linejoin="round"><path d="M4 40 L116 6 L48 50 Z"/><path d="M48 50 L116 6 L60 66 Z" fill="#f0b9c6"/><path d="M48 50 L58 44 L60 66"/></g></svg>
+      <div class="shuffle" aria-hidden="true">
+        <img class="sh s1" src="assets/polaroid-soho.webp" alt="" />
+        <img class="sh s2" src="assets/polaroid-times-square.webp" alt="" />
+        <img class="sh s3" src="assets/polaroid-staten.webp" alt="" />
+        <img class="sh s4" src="assets/polaroid-lower-east.webp" alt="" />
       </div>
       <div class="loading-copy">
         <div id="loadPostmark"></div>
@@ -199,9 +192,7 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
   </div>
 </div>
 
-<div class="swipe-plane" id="swipePlane" aria-hidden="true">
-  <svg viewBox="0 0 120 70" width="96"><g fill="#fbf6ea" stroke="#2b2622" stroke-width="2" stroke-linejoin="round"><path d="M4 40 L116 6 L48 50 Z"/><path d="M48 50 L116 6 L60 66 Z" fill="#f0b9c6"/></g></svg>
-</div>
+<div class="swipe-plane" id="swipePlane" aria-hidden="true"><img src="assets/ticket-stub.webp" alt="" /></div>
 <div class="toast" id="toast"></div>
 
 <script src="js/config.js"></script>
