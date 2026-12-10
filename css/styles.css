@@ -135,8 +135,8 @@ a { color: inherit; }
 
 /* plane swipe */
 .swipe-plane { position: fixed; left: -140px; top: 50%; z-index: 200; pointer-events: none; opacity: 0; }
-.swipe-plane.fly { animation: swipe 1.05s cubic-bezier(.45,.05,.4,1) forwards; }
-@keyframes swipe { 0% { left: -140px; top: 70%; opacity: 1; transform: rotate(-10deg); } 55% { top: 28%; transform: rotate(-4deg); } 100% { left: 110vw; top: 12%; opacity: 1; transform: rotate(-14deg); } }
+.swipe-plane.fly { animation: swipe 1.1s linear forwards; }
+@keyframes swipe { 0% { left: -240px; top: 42%; opacity: 1; } 100% { left: 110vw; top: 42%; opacity: 1; } }
 
 /* ---------- 2. setup: index card form ---------- */
 .setup-wrap { display: flex; gap: 26px; justify-content: center; align-items: flex-start; flex-wrap: wrap; padding-top: 6px; }
@@ -498,16 +498,17 @@ input[type=date].hand-in, input[type=time].hand-in { font-size: 13px; }
 .tips { position: relative; background: var(--card); box-shadow: var(--paper-shadow); padding: 26px 20px 18px; clip-path: none; }
 .tips-tape { top: -11px; left: 50%; margin-left: -48px; transform: rotate(-3deg); }
 
-/* loading: the polaroids shuffle while Google works */
-.shuffle { position: absolute; left: 50%; top: 14%; width: 190px; aspect-ratio: .64; margin-left: -95px; }
-.sh { position: absolute; inset: 0; width: 100%; box-shadow: 0 2px 3px rgba(43,38,34,.2), 0 16px 26px -12px rgba(43,38,34,.5); animation: deal 3.2s ease-in-out infinite; transform-origin: 50% 120%; }
-.sh.s1 { animation-delay: 0s; } .sh.s2 { animation-delay: -.8s; } .sh.s3 { animation-delay: -1.6s; } .sh.s4 { animation-delay: -2.4s; }
-@keyframes deal {
-  0%   { transform: translateX(0) rotate(-4deg); z-index: 4; }
-  25%  { transform: translateX(-120px) rotate(-18deg); z-index: 4; }
-  26%  { z-index: 0; }
-  50%  { transform: translateX(0) rotate(3deg); z-index: 1; }
-  75%  { transform: translateX(0) rotate(-2deg); z-index: 2; }
-  100% { transform: translateX(0) rotate(-4deg); z-index: 3; }
+/* loading: the plane flies straight across, wobbling and tilting as it goes */
+.flight { position: absolute; left: 0; right: 0; top: 26%; height: 200px; overflow: hidden; }
+.flyer { position: absolute; top: 40px; left: 0; width: 300px; animation: flyacross 5.5s linear infinite; }
+.flyer img { width: 100%; display: block; }
+@keyframes flyacross { from { transform: translateX(-340px); } to { transform: translateX(calc(100vw + 40px)); } }
+.wobble { animation: wobble 1.6s ease-in-out infinite; transform-origin: 60% 50%; filter: drop-shadow(0 14px 12px rgba(43,38,34,.25)); }
+@keyframes wobble {
+  0%   { transform: translateY(0) rotate(-2deg); }
+  25%  { transform: translateY(-14px) rotate(-7deg); }
+  50%  { transform: translateY(0) rotate(1deg); }
+  75%  { transform: translateY(12px) rotate(5deg); }
+  100% { transform: translateY(0) rotate(-2deg); }
 }
-.swipe-plane img { width: 90px; display: block; filter: drop-shadow(0 6px 10px rgba(43,38,34,.35)); }
+.swipe-plane img { width: 220px; display: block; }
