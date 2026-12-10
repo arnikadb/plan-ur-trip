@@ -36,7 +36,7 @@ jobs:
       - name: Build site folder (exclude backend + repo files)
         run: |
           mkdir _site
-          cp -r index.html css js templates _site/
+          cp -r index.html css js templates assets _site/
           cp sample-itinerary.csv _site/ 2>/dev/null || true
           rm -f _site/js/config.example.js
 
