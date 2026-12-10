@@ -47,8 +47,11 @@ export function defaultVisit(types = [], primary) {
   const all = [primary, ...types].filter(Boolean);
   const has = (...t) => all.some((x) => t.includes(x));
   if (has("national_park", "hiking_area", "zoo", "amusement_park", "aquarium", "water_park")) return 120;
-  if (has("museum", "art_gallery", "shopping_mall", "botanical_garden", "performing_arts_theater")) return 90;
-  if (has("park", "beach", "observation_deck", "tourist_attraction", "market")) return 60;
+  if (has("museum", "art_gallery", "botanical_garden", "performing_arts_theater")) return 90;
+  if (has("shopping_mall", "market")) return 60;
+  // single shops: a quick browse
+  if (has("store", "clothing_store", "shoe_store", "book_store", "gift_shop", "jewelry_store", "home_goods_store", "furniture_store", "department_store", "electronics_store", "sporting_goods_store", "convenience_store", "florist", "thrift_store", "antique_store", "toy_store", "record_store") || all.some((t) => /_store$|_shop$/.test(t))) return 20;
+  if (has("park", "beach", "observation_deck", "tourist_attraction")) return 60;
   return 45;
 }
 
@@ -66,6 +69,32 @@ export function windowsOn(place, wd) {
 export const hoursKnown = (p) => !!p.periods;
 export const closedOn = (place, wd) => hoursKnown(place) && windowsOn(place, wd).length === 0;
 export const openAt = (place, wd, t, dur = 0) => !hoursKnown(place) || windowsOn(place, wd).some(([o, c]) => t >= o && t + dur <= c);
+
+/* ---------- is it a sensible time to eat here? ----------
+ * Open isn't enough: a dinner restaurant that happens to be open at 11am on a Saturday is
+ * fine for lunch, but one that only opens at 5pm on weekdays shouldn't be offered mid-morning. */
+const MEAL_WINDOWS = {
+  cafe: [[6 * 60 + 30, 16 * 60 + 30]],
+  lunch: [[10 * 60 + 30, 21 * 60 + 30]],
+  dinner: [[11 * 60 + 30, 14 * 60 + 30], [17 * 60, 22 * 60 + 30]],
+};
+export function mealOk(place, wd, t, dur = 30) {
+  const w = MEAL_WINDOWS[place.category];
+  if (w && !w.some(([a, b]) => t >= a && t <= b)) return false;
+  return openAt(place, wd, t, dur);
+}
+/** first time today from `t` this place works as a meal (null if never) */
+export function nextMealTime(place, wd, t, dur = 30) {
+  const w = MEAL_WINDOWS[place.category] || [[0, 1440]];
+  const opens = hoursKnown(place) ? windowsOn(place, wd) : [[0, 48 * 60]];
+  let best = null;
+  for (const [a, b] of w) for (const [o, c] of opens) {
+    const s = Math.max(t, a, o);
+    if (s <= b && s + dur <= c && (best == null || s < best)) best = s;
+  }
+  return best;
+}
+export const WALK5_M = 420; // roughly a five minute walk
 
 const hhmm = (m) => fmt(m % 1440);
 /** "9:00–17:00", "open 24 hours", "closed", or null if unknown — for one weekday */
@@ -152,7 +181,7 @@ export function passingFood(trip, a, b, wd, t, used = new Set()) {
   return trip.places
     .filter((p) => !p.removed && isFood(p) && !used.has(p.id))
     .map((p) => ({ place: p, detour: hav(a, p) + hav(p, b) - direct }))
-    .filter((x) => x.detour < DETOUR_M && (wd == null || openAt(x.place, wd, t, 20)))
+    .filter((x) => x.detour < DETOUR_M && (wd == null || mealOk(x.place, wd, t, 20)))
     .sort((x, y) => x.detour - y.detour)
     .slice(0, 3)
     .map((x) => ({ ...x, extraMins: Math.max(1, Math.round((x.detour * 1.3) / 80)) }));
@@ -277,15 +306,34 @@ export function scheduleDay(trip, idx) {
     const id = day.food?.[slot.key];
     const p = id && placeById(trip, id);
     if (!p && day.skip?.[slot.key]) { items.push({ kind: "slot", slot, t, end: t, skipped: true, suggestions: [] }); return; }
-    if (slot.key === "dinner") t = Math.max(t, slot.target);
+    let after = null;
+    if (slot.key === "dinner") {
+      // finished early (last stop shuts before 6)? if a dinner spot is ~5 min away, eat there as soon as it suits
+      const last = lastStop();
+      after = last && lastShut(last);
+      const near = after != null && after < 18 * 60
+        ? trip.places.filter((f) => !f.removed && slot.accepts.includes(f.category) && !used.has(f.id) && hav(last, f) <= WALK5_M)
+          .map((f) => nextMealTime(f, wd, Math.max(t, 17 * 60), 45)).filter((x) => x != null) : [];
+      t = Math.max(t, near.length ? Math.min(Math.min(...near), slot.target) : slot.target);
+      after = near.length ? { place: last, shuts: after } : null;
+    }
     if (p && !p.removed) {
+      if (slot.key !== "dinner" && !mealOk(p, wd, t, 30)) {
+        // e.g. a dinner place dropped into lunch on a weekday when it only opens at 5
+        const when = nextMealTime(p, wd, t, 30);
+        const dinnerFree = !day.food?.dinner;
+        items.push({ kind: "food", slot, place: p, t, end: t, closed: true,
+          warn: when != null && when >= 17 * 60 ? `not open for ${slot.label.toLowerCase()} on ${WD_LONG[wd]}s, opens ${fmt(when)}` : closedOn(p, wd) ? `closed ${WD_LONG[wd]}s` : `not open around ${fmt(t)}`,
+          moveTo: when != null && when >= 17 * 60 && dinnerFree ? "dinner" : null });
+        return;
+      }
       go(p);
       const fit = fitVisit(p, wd, t, slot.dur);
       items.push({ kind: "food", slot, place: p, t: fit.start, end: fit.start + slot.dur, warn: fit.warn, closed: fit.closed });
       t = fit.start + slot.dur;
     } else {
       const sugg = suggest(trip, day, slot, wd, t, pos, nextPos, used);
-      items.push({ kind: "slot", slot, t, end: t + slot.dur, at: pos, nextAt: nextPos, suggestions: sugg });
+      items.push({ kind: "slot", slot, t, end: t + slot.dur, at: pos, nextAt: nextPos, suggestions: sugg, after });
       t += slot.dur;
     }
   };
@@ -293,6 +341,9 @@ export function scheduleDay(trip, idx) {
   const segs = segs0;
   let n = 0;
   if (startNote) items.push(startNote);
+  const lastStop = () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "stop" && !items[i].closed) return items[i].place; return null; };
+  // when the last stop shuts today (null if unknown / 24h)
+  const lastShut = (p) => { if (!hoursKnown(p) || always(p)) return null; const w = windowsOn(p, wd); return w.length ? w.at(-1)[1] : null; };
   const doExtras = (anchor) => {
     extras.filter((x) => x.after === anchor).forEach((x) => {
       const p = placeById(trip, x.id);
@@ -319,7 +370,7 @@ export function scheduleDay(trip, idx) {
       const fit = fitVisit(p, wd, t, dur);
       if (n === 0 && !trip.flexStart && !fit.closed && fit.start - t > 10 && !day.cafeFirst) {
         const opens = fit.start;
-        const cafes = trip.places.filter((c) => !c.removed && (c.category === "cafe" || c.category === "lunch") && !used.has(c.id) && openAt(c, wd, t, 30))
+        const cafes = trip.places.filter((c) => !c.removed && (c.category === "cafe" || c.category === "lunch") && !used.has(c.id) && mealOk(c, wd, t, 30))
           .map((c) => ({ place: c, meters: Math.round(hav(p, c)) })).filter((x) => x.meters < 2500).sort((a, b) => a.meters - b.meters);
         items.push({ kind: "early", t, opens, wait: opens - t, first: p, cafes: cafes.slice(0, 3) });
       }
@@ -344,7 +395,9 @@ export function suggest(trip, day, slot, wd, t, at, nextAt, used = new Set()) {
   const pool = trip.places.filter((p) => !p.removed && slot.accepts.includes(p.category) && !used.has(p.id));
   return pool.map((p) => {
     const d = Math.min(at ? hav(at, p) : Infinity, nextAt ? hav(nextAt, p) : Infinity);
-    return { place: p, meters: isFinite(d) ? Math.round(d) : null, walk: isFinite(d) ? estWalk(d) : null, open: openAt(p, wd, t, Math.min(slot.dur, 30)) };
+    const open = mealOk(p, wd, t, Math.min(slot.dur, 30));
+    const later = !open && slot.key !== "dinner" && p.category === "dinner" ? nextMealTime(p, wd, 17 * 60, 45) : null;
+    return { place: p, meters: isFinite(d) ? Math.round(d) : null, walk: isFinite(d) ? estWalk(d) : null, open, later };
   }).sort((a, b) => (b.open - a.open) || ((a.meters ?? 1e9) - (b.meters ?? 1e9)));
 }
 

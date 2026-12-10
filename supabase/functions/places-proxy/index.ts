@@ -26,16 +26,28 @@ const PLACE_MASK = [
   "places.addressComponents", "places.types", "places.primaryType",
   "places.regularOpeningHours", "places.googleMapsUri",
 ].join(",");
-const NEARBY_MASK = "places.id,places.displayName,places.location,places.primaryType";
+const NEARBY_MASK = "places.id,places.displayName,places.location,places.primaryType,places.types";
 const ROUTE_MASK = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline";
 const AUTO_MASK = "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat";
 const REGION_TYPES = ["locality", "sublocality", "administrative_area_level_2", "administrative_area_level_1", "country"];
 
-const STATION_TIERS = [
-  ["light_rail_station"],                       // trams first
-  ["train_station", "subway_station"],
-  ["bus_station", "transit_station", "ferry_terminal"],
-];
+const STOP_TYPES = ["light_rail_station", "train_station", "subway_station", "transit_station", "bus_station", "ferry_terminal"];
+// Every city's "normal" way around is different (Melbourne trams, Brisbane trains + CityCat + buses...),
+// so classify each stop and let distance decide, with a small nudge towards rail and ferries.
+function modeOf(p: any): "tram" | "train" | "ferry" | "bus" {
+  const t = [p.primaryType, ...(p.types ?? [])];
+  const n = p.displayName?.text ?? "";
+  if (t.includes("light_rail_station") || /\btram\b|light rail|#\d+\b/i.test(n)) return "tram";
+  if (t.includes("train_station") || t.includes("subway_station") || /\b(station|railway)\b/i.test(n) && !/bus|ferry/i.test(n)) return "train";
+  if (t.includes("ferry_terminal") || /ferry|citycat|wharf|jetty|pier/i.test(n)) return "ferry";
+  return "bus";
+}
+const NUDGE_M: Record<string, number> = { tram: 0, train: 0, ferry: 150, bus: 350 };
+const toRad = (d: number) => (d * Math.PI) / 180;
+function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const x = Math.sin(toRad(b.lat - a.lat) / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(toRad(b.lng - a.lng) / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.sqrt(x));
+}
 
 function cors(origin: string | null) {
   const allow = origin && (ALLOWED.length === 0 || ALLOWED.includes(origin)) ? origin : "null";
@@ -98,20 +110,21 @@ async function searchText(q: any) {
 async function nearbyStation(q: any) {
   if (!validLL(q.at)) throw new Error("bad location");
   const radius = Math.min(Math.max(Number(q.radius) || 2000, 200), 5000);
-  for (let tier = 0; tier < STATION_TIERS.length; tier++) {
-
-    const d = await google("https://places.googleapis.com/v1/places:searchNearby", NEARBY_MASK, {
-      includedPrimaryTypes: STATION_TIERS[tier],
-      maxResultCount: 1,
-      rankPreference: "DISTANCE",
-      locationRestriction: { circle: { center: ll(q.at), radius } },
-    });
-    const p = d.places?.[0];
-    if (p) {
-      return { station: { name: p.displayName?.text, lat: p.location.latitude, lng: p.location.longitude, kind: tier === 0 ? "tram" : tier === 1 ? "train" : "bus" } };
-    }
-  }
-  return { station: null };
+  const d = await google("https://places.googleapis.com/v1/places:searchNearby", NEARBY_MASK, {
+    includedTypes: STOP_TYPES,
+    maxResultCount: 20,
+    rankPreference: "DISTANCE",
+    locationRestriction: { circle: { center: ll(q.at), radius } },
+  });
+  const all = (d.places ?? []).filter((p: any) => p.location).map((p: any) => {
+    const mode = modeOf(p);
+    const m = metres(q.at, { lat: p.location.latitude, lng: p.location.longitude });
+    return { p, mode, m, score: m + NUDGE_M[mode] };
+  });
+  if (!all.length) return { station: null };
+  all.sort((a: any, b: any) => a.score - b.score);
+  const best = all[0];
+  return { station: { name: best.p.displayName?.text, lat: best.p.location.latitude, lng: best.p.location.longitude, kind: best.mode } };
 }
 
 // address / place suggestions while typing (hotel, destination)
@@ -165,14 +178,13 @@ Deno.serve(async (req) => {
 
   // small, well-formed JSON only
   const raw = await req.text();
-  if (raw.length > 32_000) return json({ error: "request too large" }, 413, headers);
+  if (raw.length > 64_000) return json({ error: "request too large" }, 413, headers);
   let payload: any;
   try { payload = JSON.parse(raw); } catch { return json({ error: "bad json" }, 400, headers); }
   if (!payload || typeof payload !== "object") return json({ error: "bad request" }, 400, headers);
 
   const actions: any[] = Array.isArray(payload?.batch) ? payload.batch.slice(0, 25) : [payload];
-  // count how many Google calls this request will make (stations may use up to 3)
-  const cost = actions.reduce((n, a) => n + (a?.action === "nearbyStation" ? 3 : 1), 0);
+  const cost = actions.length; // one Google call per action
 
   const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
   const { data: hits, error: rlErr } = await admin.rpc("bump_api_hits", { p_ip: ip, p_n: cost });

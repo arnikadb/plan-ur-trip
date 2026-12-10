@@ -13,12 +13,23 @@
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- worn, screen-printed look for the pennant flags -->
+  <filter id="worn" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -.8 0 0 0 1.22" result="speckle"/>
+    <feComposite in="SourceGraphic" in2="speckle" operator="in"/>
+  </filter>
+</svg>
 <div class="page">
 
   <nav class="topnav">
     <div class="nav-l"><button class="navlink" id="homeBtn">Home</button><button class="navlink" id="tripsBtn">My trips</button></div>
     <button class="logo" id="logoBtn">Plan ur Trip</button>
-    <div class="nav-r"><button class="navlink" id="profileBtn">Sign in</button></div>
+    <div class="nav-r">
+      <button class="navlink" id="profileBtn">Sign in</button>
+      <button class="save-ticket" id="saveTicket" aria-label="Save this trip" style="background-image:url(assets/tickets/save-red.webp)"><span>save</span></button>
+    </div>
   </nav>
 
   <!-- 1. HOME -->
@@ -104,7 +115,6 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
 
         <div class="card-foot">
           <button type="button" class="typelink" id="demoBtn">or just try demo data</button>
-          <button type="button" class="navlink" id="setupSave">Save for later</button>
           <button class="rubber" type="submit">let's go</button>
         </div>
         <p class="note" id="fileHint"></p>
@@ -149,10 +159,9 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
       <div class="head-links">
         <button class="navlink" data-act="add">+ Add places</button>
         <button class="navlink" data-act="food">Food pile <span data-foodcount></span></button>
-        <button class="navlink" data-act="save">Save</button>
       </div>
     </header>
-    <p class="lead">Each folder is a suburb, starting from its nearest tram stop and heading away. Tap <b>change</b> on any folder to leave from somewhere else. When it looks right, press <b>organise</b>.</p>
+    <p class="lead">Each card is a suburb, starting from its nearest stop (tram, train, ferry or bus, whatever that city runs on) and heading away. Tap <b>change</b> on any folder to leave from somewhere else. When it looks right, press <b>organise</b>.</p>
     <div class="notice" data-notice hidden></div>
     <div id="board"></div>
     <button class="organise-arrow" id="organiseArrow" aria-label="Organise into days">
@@ -182,7 +191,6 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
         <button class="navlink" id="reorganiseBtn">Re-organise</button>
         <button class="navlink" id="clearDaysBtn">Clear days</button>
         <button class="navlink" data-act="food">Food pile <span data-foodcount></span></button>
-        <button class="navlink" data-act="save">Save</button>
         <button class="rubber small" id="exportBtn">export</button>
       </div>
     </header>

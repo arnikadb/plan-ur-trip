@@ -1,6 +1,6 @@
 import {
   WD, WD_LONG, SLOTS, isFood, fmt, parseDate, dateRange, categoryFromTypes, defaultVisit,
-  closedOn, openAt, orderFromStation, travel, placeById, suburbOf, scheduleDay, organise,
+  closedOn, openAt, mealOk, nextMealTime, orderFromStation, travel, placeById, suburbOf, scheduleDay, organise,
   rebuildSuburbs, suburbLoad, toMin, hav, dayStops, passingFood, estWalk, estTransit, hoursOn, hoursSummary, startOf, dayClash, replanDay,
 } from "./planner.js";
 import { parseText, parseWorkbook } from "./input.js";
@@ -10,8 +10,8 @@ import * as store from "./store.js";
 import { toICS, toImage, mapsLinks, download, safeName, dayLabel } from "./exporter.js";
 import { parseHoursText } from "./hours.js";
 import { attachAutocomplete } from "./autocomplete.js";
-import { sanitizeTrip, safeUrl } from "./sanitize.js";
-import { icon, slotIcon, postmark, star, clip, seaScene } from "./svg.js";
+import { sanitizeTrip, safeUrl, unshout } from "./sanitize.js";
+import { icon, slotIcon, stopIcon, postmark, star, clip, seaScene, pennant } from "./svg.js";
 
 /* ---------- helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -54,6 +54,7 @@ function show(id) {
   try { localStorage.setItem("planurtrip.screen", id); } catch { /* ignore */ }
   $$(".screen").forEach((s) => s.classList.toggle("active", s.id === "screen-" + id));
   $("#tray").classList.toggle("show", id === "itinerary");
+  $("#saveTicket").hidden = id === "loading";
   syncTraySpace();
   window.scrollTo(0, 0);
   if (trip && (id === "suburbs" || id === "itinerary")) render();
@@ -66,6 +67,7 @@ function flyPlane() {
 /* ---------- static decoration ---------- */
 const setPostmark = () => { $("#destPostmark").innerHTML = postmark(($("#destination").value || "where to").split(",")[0].trim().toUpperCase().slice(0, 13), "PAR AVION", "", { size: 78 }); };
 $("#destination").addEventListener("input", setPostmark);
+setPostmark(); // draw it straight away, even after a refresh
 
 /* tap anywhere on a date/time box to open its picker, not just the tiny icon */
 $$(".fbox").forEach((box) => {
@@ -185,16 +187,16 @@ $("#setupForm").onsubmit = async (e) => {
   }
 };
 
-$("#setupSave").onclick = async () => {
+async function saveDraft() {
   saveDraftLocal();
   if (!user) { toast(backendConfigured() ? "Saved in this browser. Sign in to keep it in your account." : "Saved in this browser."); return; }
   try { draftRemoteId = await store.saveRemote(sanitizeTrip(draftTrip())); saveDraftLocal(); toast("Saved to your account. Come back and keep adding any time."); }
   catch (e) { toast("Couldn't save: " + e.message, 4000); }
-};
+}
 $("#noteSignIn").onclick = () => { if (!backendConfigured()) return noBackend(); showAuth(); };
 function refreshSaveNote() {
   $("#saveNote").innerHTML = user
-    ? `Signed in as <b>${h(user.email)}</b>. Hit <b>Save for later</b> any time and this trip picks up right here when you open it from My trips.`
+    ? `Signed in as <b>${h(user.email)}</b>. Tap the <b>save</b> ticket (top right) any time and this trip picks up right here when you open it from My trips.`
     : `Everything you type here is kept in this browser, even if you refresh. <button type="button" class="typelink" id="noteSignIn">Sign in</button> to save it to your account and keep adding to your list bit by bit, from any device.`;
   const b = $("#noteSignIn"); if (b) b.onclick = () => { if (!backendConfigured()) return noBackend(); showAuth(); };
 }
@@ -219,7 +221,7 @@ async function buildTrip({ destination, start, end, dayStart, hotel, items, demo
     if (r.placeId && seen.has(r.placeId)) return;
     seen.add(r.placeId);
     places.push({
-      id: uid(), name: r.name || it.name, inputName: it.name, address: r.address, lat: r.lat, lng: r.lng,
+      id: uid(), name: unshout(r.name || it.name), inputName: it.name, address: r.address, lat: r.lat, lng: r.lng,
       suburb: r.suburb || it.area || "Other", types: r.types || [], primaryType: r.primaryType || null,
       periods: r.periods || parseHoursText(it.hoursText) || null, weekdayText: r.weekdayText || null,
       hoursFrom: r.periods ? "google" : (parseHoursText(it.hoursText) ? "you" : null), hoursText: it.hoursText || null,
@@ -236,18 +238,18 @@ async function buildTrip({ destination, start, end, dayStart, hotel, items, demo
   if (hotel) {
     progress("checking in at the hotel");
     const [hp] = await api.findPlaces([`${hotel}, ${destination}`], bias);
-    if (hp) hotelPlace = { name: hp.name || hotel, address: hp.address, lat: hp.lat, lng: hp.lng };
+    if (hp) hotelPlace = { name: unshout(hp.name || hotel), address: hp.address, lat: hp.lat, lng: hp.lng };
     else notFound.push(hotel + " (hotel)");
   }
 
   const t = {
     id: uid(), title: destination ? `${destination.split(",")[0]} trip` : "My trip", destination, startDate: start, endDate: end,
-    dayStart, flexStart: $("#startMode").value === "flex", hotel: hotelPlace, places, center: bias || centroidOf(places), suburbs: [], legs: {}, mode: "place", demo, organised: false,
+    stationVersion: 3, dayStart, flexStart: $("#startMode").value === "flex", hotel: hotelPlace, places, center: bias || centroidOf(places), suburbs: [], legs: {}, mode: "place", demo, organised: false,
     days: dateRange(start, end).map((date) => ({ date, suburbs: [], places: [], food: {} })), notFound,
   };
   rebuildSuburbs(t);
 
-  progress("finding the nearest tram stops");
+  progress("finding the nearest stops and stations");
   const subs = t.suburbs.filter((s) => s.order.length);
   const stations = await api.findStations(subs.map((s) => s.center), subs.map((s) => s.name));
   subs.forEach((s, i) => {
@@ -313,7 +315,13 @@ $$("[data-title]").forEach((el) => {
   el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } });
 });
 $$('[data-act="food"]').forEach((b) => (b.onclick = openFoodPanel));
-$$('[data-act="save"]').forEach((b) => (b.onclick = saveTrip));
+/* one save ticket, top right, on every page: saves whatever you're working on */
+$("#saveTicket").onclick = async () => {
+  const t = $("#saveTicket"); t.classList.remove("stamped"); void t.offsetWidth; t.classList.add("stamped");
+  if (trip && (screen === "suburbs" || screen === "itinerary")) return saveTrip();
+  if (screen === "setup" || !trip) return saveDraft();
+  return saveTrip();
+};
 $$('[data-act="add"]').forEach((b) => (b.onclick = openAddPanel));
 
 /* keep adding to the list after the trip is planned: new places slot in, the plan you've made stays */
@@ -357,7 +365,7 @@ async function addPlaces(items) {
     if (r.placeId && have.has(r.placeId)) { dupes++; return; }
     have.add(r.placeId);
     added.push({
-      id: uid(), name: r.name || it.name, inputName: it.name, address: r.address, lat: r.lat, lng: r.lng,
+      id: uid(), name: unshout(r.name || it.name), inputName: it.name, address: r.address, lat: r.lat, lng: r.lng,
       suburb: r.suburb || it.area || "Other", types: r.types || [], primaryType: r.primaryType || null,
       periods: r.periods || parseHoursText(it.hoursText) || null, weekdayText: r.weekdayText || null, mapsUrl: safeUrl(r.mapsUrl), placeId: r.placeId || null,
       hoursFrom: r.periods ? "google" : (parseHoursText(it.hoursText) ? "you" : null), hoursText: it.hoursText || null,
@@ -422,13 +430,36 @@ function renderNotice(sch) {
 }
 
 const weekDots = (p) => `<span class="week" title="${p.periods ? "crossed out = closed" : "hours unknown"}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<i class="${closedOn(p, d) ? "x" : ""}">${WD[d][0]}</i>`).join("")}</span>`;
-const legHTML = (l, cls = "leg", dayI = null) => `<div class="${cls} ${l.mode === "TRANSIT" ? "transit" : ""}"><span class="leg-main">${l.mode === "WALK" ? icon.walk(14) : icon.tram(14)} ${l.est ? "~" : ""}${l.mins} min ${l.mode === "WALK" ? "walk" : "tram / bus"}${l.label === "back to hotel" ? " back to the hotel" : ""}</span>${(l.passing || []).map((x) => `<span class="passing">${slotIcon(x.place.category, 12)} passing <b data-place="${x.place.id}">${h(x.place.name)}</b>${dayI != null ? ` <button class="addhere" data-addhere="${x.place.id}" data-after="${h(l.anchor ?? "")}" data-day="${dayI}">add here</button>` : ` <small>+${x.extraMins} min</small>`}</span>`).join("")}</div>`;
+const legHTML = (l, cls = "leg", dayI = null) => `<div class="${cls} ${l.mode === "TRANSIT" ? "transit" : ""}"><span class="leg-main">${l.mode === "WALK" ? icon.walk(14) : icon.bus(14)} ${l.est ? "~" : ""}${l.mins} min ${l.mode === "WALK" ? "walk" : "public transport"}${l.label === "back to hotel" ? " back to the hotel" : ""}</span>${(l.passing || []).map((x) => `<span class="passing">${slotIcon(x.place.category, 12)} passing <b data-place="${x.place.id}">${h(x.place.name)}</b>${dayI != null ? ` <button class="addhere" data-addhere="${x.place.id}" data-after="${h(l.anchor ?? "")}" data-day="${dayI}">add here</button>` : ` <small>+${x.extraMins} min</small>`}</span>`).join("")}</div>`;
 const daysWith = (name) => trip.days.map((d, i) => ({ d, i })).filter(({ d }) => trip.mode === "suburb" ? d.suburbs.includes(name) : d.places.some((id) => placeById(trip, id)?.suburb === name));
 
 /* ----- suburbs page: folders ----- */
+/** Suburbs you can walk between (like Fitzroy and Collingwood sharing Smith St): the closest pair of places across each pair. */
+const NEIGHBOUR_M = 1200; // about a 15 minute walk
+const baseSuburb = (n) => String(n || "").toLowerCase().replace(/\b(north|south|east|west|upper|lower|central|city|cbd)\b/g, "").replace(/\s+/g, " ").trim();
+function walkableNeighbours(subs) {
+  const pts = (s) => trip.places.filter((p) => !p.removed && p.suburb === s.name);
+  const out = new Map(subs.map((s) => [s.name, []]));
+  for (let i = 0; i < subs.length; i++) for (let j = i + 1; j < subs.length; j++) {
+    let best = null;
+    for (const a of pts(subs[i])) for (const b of pts(subs[j])) { const m = hav(a, b); if (!best || m < best.m) best = { a, b, m }; }
+    // "Fitzroy" and "Fitzroy North" are next door by definition, so allow them a longer walk
+    const sib = baseSuburb(subs[i].name) === baseSuburb(subs[j].name);
+    if (!best || best.m > (sib ? 2500 : NEIGHBOUR_M)) continue;
+    const mins = estWalk(best.m);
+    out.get(subs[i].name).push({ other: subs[j], from: best.a, to: best.b, mins });
+    out.get(subs[j].name).push({ other: subs[i], from: best.b, to: best.a, mins });
+  }
+  out.forEach((list) => list.sort((x, y) => x.mins - y.mins));
+  return out;
+}
+
 function renderBoard() {
   const subs = trip.suburbs.filter((s) => s.order.length || trip.places.some((p) => !p.removed && p.suburb === s.name));
+  const near = walkableNeighbours(subs);
   $("#board").innerHTML = subs.map((s) => {
+    const nb = near.get(s.name) || [];
+    const flagsFor = (p) => nb.filter((n) => n.from.id === p.id).map((n) => `<span class="nb-mini">${pennant("", "", HEX[col(n.other)], { w: 34, label: false })}${n.mins} min to ${h(n.to.name)}, ${h(n.other.name)}</span>`).join("");
     const stops = s.order.map((id) => placeById(trip, id)).filter((p) => p && !p.removed);
     const foods = trip.places.filter((p) => !p.removed && isFood(p) && p.suburb === s.name);
     const onDays = trip.organised ? daysWith(s.name) : [];
@@ -443,19 +474,21 @@ function renderBoard() {
           <button class="xmini card-x" data-rmplace="${p.id}" title="remove from trip" aria-label="remove from trip">${icon.x(10)}</button>
           <div class="nm">${h(p.name)}</div>
           <div class="mt">${dur(p.visitMins)} · ${CAT_LABEL[p.category]}</div>
-          <div class="mt hrs">${h(hoursSummary(p))}${p.hoursFrom === "you" ? " (from your sheet)" : ""}</div>${p.booking ? `<span class="book">book ahead</span>` : ""}${p.pinDay != null ? `<span class="book pinned">day ${p.pinDay + 1}</span>` : ""}${weekDots(p)}
+          <div class="mt hrs">${h(hoursSummary(p))}${p.hoursFrom === "you" ? " (from your sheet)" : ""}</div>${p.booking ? `<span class="book">book ahead</span>` : ""}${p.pinDay != null ? `<span class="book pinned">day ${p.pinDay + 1}</span>` : ""}${weekDots(p)}${flagsFor(p)}
           ${onDays.filter(({ d }) => closedOn(p, parseDate(d.date).getDay())).map(({ d }) => `<div><span class="shut">closed ${WD[parseDate(d.date).getDay()]}</span></div>`).join("")}
         </li>`;
     }).join("");
     const by = (c) => foods.filter((p) => p.category === c);
-    return `<div class="folder f-${col(s)}" data-suburb="${h(s.name)}">
+    return `<div class="folder f-${col(s)}" data-suburb="${h(s.name)}" style="--sc:${HEX[col(s)]}">
       <span class="folder-tab lbl">${String(subs.indexOf(s) + 1).padStart(2, "0")} · suburb</span>
+      <img class="sub-tk" src="${tk(col(s))}" alt="" />
       <h3>${h(s.name)}</h3>
-      ${(() => { const st = startOf(s); return `<div class="stub"><span class="stub-ico">${st && st.kind !== "custom" ? icon.tram(18) : icon.pin(18)}</span><div class="stub-txt"><small class="lbl">leave from</small><b>${h(st ? st.name : "the middle of " + s.name)}</b><small>${st?.kind === "custom" ? "your pick" : st ? "nearest stop" : "no tram stop close by"} · ~${dur(suburbLoad(trip, s))} all up</small></div><button class="stub-edit" data-start="${h(s.name)}">change</button></div>`; })()}
+      ${nb.length ? `<div class="nb-flags">${nb.map((n) => `<button class="nb-pennant" data-goto="${h(n.other.name)}" aria-label="${h(s.name)} is nearby ${h(n.other.name)}, ${n.mins} minute walk" title="${h(n.from.name)} to ${h(n.to.name)}">${pennant(`${s.name} is nearby`, n.other.name, HEX[col(n.other)])}<span class="nb-note">${n.mins} min walk between them</span></button>`).join("")}</div>` : ""}
+      ${(() => { const st = startOf(s); return `<div class="stub"><span class="stub-ico">${st ? stopIcon(st.kind, 18) : icon.pin(18)}</span><div class="stub-txt"><small class="lbl">leave from</small><b>${h(st ? st.name : "the middle of " + s.name)}</b><small>${st?.kind === "custom" ? "your pick" : st ? `nearest ${st.kind === "train" ? "station" : st.kind === "ferry" ? "ferry stop" : st.kind + " stop"}` : "no stop close by"} · ~${dur(suburbLoad(trip, s))} all up</small></div><button class="stub-edit" data-start="${h(s.name)}">change</button></div>`; })()}
       ${onDays.length ? `<p class="days-on">on ${onDays.map(({ d, i }) => dayLabel(d.date, i)).join(", ")}</p>` : ""}
       <ol class="stops">${list || `<li class="mt type">no sights here, only food</li>`}</ol>
       <div class="food-sec">
-        ${[["cafe", "Cafe"], ["lunch", "Lunch"], ["dinner", "Dinner"]].map(([c, lab]) => `<h4 class="${by(c).length ? "" : "none"}">${slotIcon(c, 13)} ${lab}</h4>${by(c).map((p) => `<span class="mini-tag" data-place="${p.id}">${h(p.name)}<button class="xmini" data-rmplace="${p.id}" title="remove from trip" aria-label="remove from trip">${icon.x(9)}</button></span>`).join("")}`).join("")}
+        ${[["cafe", "Cafe"], ["lunch", "Lunch"], ["dinner", "Dinner"]].map(([c, lab]) => `<h4 class="${by(c).length ? "" : "none"}">${slotIcon(c, 13)} ${lab}</h4>${by(c).map((p) => `${flagsFor(p) ? `<div>${flagsFor(p)}</div>` : ""}<span class="mini-tag" data-place="${p.id}">${h(p.name)}<button class="xmini" data-rmplace="${p.id}" title="remove from trip" aria-label="remove from trip">${icon.x(9)}</button></span>`).join("")}`).join("")}
       </div>
     </div>`;
   }).join("");
@@ -463,6 +496,11 @@ function renderBoard() {
   $$("#board .card, #board .mini-tag").forEach((el) => el.addEventListener("click", (e) => { if (e.target.closest("[data-rmplace]")) return; openPlacePanel(el.dataset.place); }));
   $$("#board [data-rmplace]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); removePlace(b.dataset.rmplace); });
   $$("#board [data-start]").forEach((b) => b.onclick = () => openStartPanel(b.dataset.start));
+  $$("#board [data-goto]").forEach((b) => b.onclick = () => {
+    const card = $$("#board .folder").find((f) => f.dataset.suburb === b.dataset.goto); if (!card) return;
+    card.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+  });
 }
 
 /* change where a suburb's walk starts */
@@ -472,10 +510,10 @@ function openStartPanel(name) {
   const cur = startOf(s);
   openPanel(`<span class="sub-pill f-${col(s)}">${h(name)}</span><h3>Leave from...</h3>
     <p class="addr">The walk is ordered from here, heading away. Currently: ${h(cur ? cur.name : "the middle of the suburb")}.</p>
-    ${s.station ? `<button class="opt" data-st="station"><span><span class="nm">${h(s.station.name)}</span><br><span class="mt">nearest ${h(s.station.kind || "tram")} stop</span></span><span class="plus">${!s.start ? "current" : "use"}</span></button>` : ""}
+    ${s.station ? `<button class="opt" data-st="station"><span><span class="nm">${h(s.station.name)}</span><br><span class="mt">nearest ${h(s.station.kind === "train" ? "station" : (s.station.kind || "tram") + " stop")}</span></span><span class="plus">${!s.start ? "current" : "use"}</span></button>` : ""}
     <div class="field"><span>Start at one of your places</span></div>
     ${ps.map((p) => `<button class="opt" data-st="${p.id}"><span><span class="nm">${h(p.name)}</span><br><span class="mt">${h(hoursSummary(p))}</span></span><span class="plus">use</span></button>`).join("")}
-    <label class="field"><span>Somewhere else (a stop, a street, an address)</span><input id="stCustom" placeholder="e.g. Smith St / Johnston St tram stop"></label>
+    <label class="field"><span>Somewhere else (a stop, a street, an address)</span><input id="stCustom" placeholder="e.g. a station, wharf or street corner"></label>
     <button class="rubber small" id="stLookup">find it</button>
     <p class="note err" id="stErr"></p>`);
   const apply = (start) => {
@@ -533,7 +571,7 @@ function postcard(s, opts = {}) {
         <div class="slot-filled extra"><img class="mini-tk" src="${tk("b-blue")}" alt="" /><div><div class="nm"><span data-place="${it.place.id}">${h(it.place.name)}</span><button class="xmini" data-unextra="${it.place.id}" data-day="${idx}" aria-label="remove">${icon.x(10)}</button></div>
         <div class="mt">on the way${hoursOn(it.place, s.wd) ? ` · ${h(openLabel(hoursOn(it.place, s.wd)))}` : ""}${it.warn ? ` · ${h(it.warn)}` : ""}</div></div></div></div>`;
     }
-    if (it.kind === "station") return `<div class="tl station"><span class="t">${fmt(it.t)}</span><div class="what" style="border-left-color:${HEX[col(it.suburb)]}"><div class="nm">${it.station.kind === "custom" ? icon.pin(14) : icon.tram(14)} ${h(it.station.name)}</div><div class="mt">leave from here · ${h(it.suburb.name)}</div></div></div>`;
+    if (it.kind === "station") return `<div class="tl station"><span class="t">${fmt(it.t)}</span><div class="what" style="border-left-color:${HEX[col(it.suburb)]}"><div class="nm">${stopIcon(it.station.kind, 14)} ${h(it.station.name)}</div><div class="mt">leave from here · ${h(it.suburb.name)}</div></div></div>`;
     if (it.kind === "stop") {
       const sub = suburbOf(trip, it.place.suburb);
       return `<div class="tl ${it.closed ? "closed" : ""}" ${trip.mode === "place" ? `draggable="true" data-drag="place" data-id="${it.place.id}"` : ""}>
@@ -544,7 +582,7 @@ function postcard(s, opts = {}) {
     if (it.kind === "food") {
       return `<div class="tl ${it.closed ? "closed" : ""}"><span class="t">${fmt(it.t)}</span>
         <div class="slot-filled" data-slot="${it.slot.key}" data-day="${idx}"><img class="mini-tk" src="${tk(SLOT_TICKET[it.slot.key])}" alt="" /><div><div class="nm">${h(it.place.name)}<button class="xmini" data-clearslot="${it.slot.key}" data-day="${idx}" title="clear" aria-label="clear">${icon.x(10)}</button></div>
-        <div class="mt">${it.slot.label}${hoursOn(it.place, s.wd) ? ` · ${h(openLabel(hoursOn(it.place, s.wd)))}` : ""}${it.warn ? ` · ${h(it.warn)}` : ""}</div></div></div></div>`;
+        <div class="mt">${it.slot.label}${hoursOn(it.place, s.wd) ? ` · ${h(openLabel(hoursOn(it.place, s.wd)))}` : ""}${it.warn ? ` · ${h(it.warn)}` : ""}</div>${it.moveTo ? `<button class="typelink" data-movefood="${it.slot.key}" data-to="${it.moveTo}" data-day="${idx}">make it dinner instead</button>` : ""}</div></div></div>`;
     }
     if (it.kind === "slot") {
       if (!hasStops) return "";
@@ -552,7 +590,9 @@ function postcard(s, opts = {}) {
       const open = it.suggestions.filter((x) => x.open);
       const best = open[0];
       const nudge = best && best.meters != null && best.meters <= 600
-        ? `<div class="nudge"><span>you'll pass <b>${h(best.place.name)}</b>, ${best.walk} min walk</span><button class="addbtn" data-add="${best.place.id}" data-slot="${it.slot.key}" data-day="${idx}">add</button></div>` : "";
+        ? `<div class="nudge"><span>${it.after && best.meters <= 420
+            ? `<b>${h(best.place.name)}</b> is ${best.walk} min from ${h(it.after.place.name)}, so head there once it shuts at ${fmt(it.after.shuts)}`
+            : `you'll pass <b>${h(best.place.name)}</b>, ${best.walk} min walk`}</span><button class="addbtn" data-add="${best.place.id}" data-slot="${it.slot.key}" data-day="${idx}">add</button></div>` : "";
       const inline = opts.showOptions ? open.filter((x) => x.meters != null && x.meters < 2500 && x !== best).slice(0, 3).map((x) => `<button class="opt-inline" data-add="${x.place.id}" data-slot="${it.slot.key}" data-day="${idx}"><span>${h(x.place.name)} · ${away(x.meters)}</span><span>+ add</span></button>`).join("") : "";
       return `<div class="tl slotrow"><span class="t">${fmt(it.t)}</span>
         <div class="slot-spot" data-slot="${it.slot.key}" data-day="${idx}"><div class="nm">${slotIcon(it.slot.key, 14)} place ${it.slot.label.toLowerCase()} here <span class="count">${open.length}</span><button class="skip" data-skip="${it.slot.key}" data-day="${idx}" title="skipping it, or eating in">skip</button></div>${nudge}${inline}</div></div>`;
@@ -659,7 +699,7 @@ function drawMap(s) {
   const pin = (label, bg, square = false) => L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 13], html: `<div style="width:26px;height:26px;border-radius:${square ? "2px" : "50%"};background:${bg};border:1.5px solid #2b2622;display:grid;place-items:center;font:700 11px 'Courier Prime',monospace;color:#2b2622;box-shadow:0 1px 3px rgba(0,0,0,.3)">${label}</div>` });
   if (trip.hotel) L.marker([trip.hotel.lat, trip.hotel.lng], { icon: pin("H", "#fffdf7", true) }).addTo(map).bindTooltip(trip.hotel.name); // shown, but the view frames the walk
   s.items.forEach((it) => {
-    if (it.kind === "station") { L.marker([it.station.lat, it.station.lng], { icon: pin("T", "#fffdf7", true) }).addTo(map).bindTooltip(it.station.name); pts.push([it.station.lat, it.station.lng]); }
+    if (it.kind === "station") { L.marker([it.station.lat, it.station.lng], { icon: pin(({ train: "R", ferry: "F", bus: "B" })[it.station.kind] || "T", "#fffdf7", true) }).addTo(map).bindTooltip(it.station.name); pts.push([it.station.lat, it.station.lng]); }
     if (it.kind === "stop" && !it.closed) { mapMarkers[it.place.id] = L.marker([it.place.lat, it.place.lng], { icon: pin(++n, HEX[col(suburbOf(trip, it.place.suburb))]) }).addTo(map).bindTooltip(`${fmt(it.t)} ${it.place.name}`).bindPopup(popup(it.place, it)); pts.push([it.place.lat, it.place.lng]); }
     if (it.kind === "extra") { mapMarkers[it.place.id] = L.marker([it.place.lat, it.place.lng], { icon: pin("+", "#c6d9ec") }).addTo(map).bindTooltip(`${fmt(it.t)} ${it.place.name}`).bindPopup(popup(it.place, it)); pts.push([it.place.lat, it.place.lng]); }
     if (it.kind === "food") { mapMarkers[it.place.id] = L.marker([it.place.lat, it.place.lng], { icon: pin(it.slot.label[0], "#f2e0a0") }).addTo(map).bindTooltip(`${fmt(it.t)} ${it.place.name}`).bindPopup(popup(it.place, it)); pts.push([it.place.lat, it.place.lng]); }
@@ -691,6 +731,12 @@ function wirePostcards() {
     d.extras = (d.extras || []).filter((x) => x.after !== id);
     commit();
     toast(`Took ${p.name} off ${WD_LONG[parseDate(d.date).getDay()]}`, 5000, () => { const b4 = JSON.parse(before); d.places = b4.places; d.hidden = b4.hidden; commit(); });
+  });
+  $$(".pc [data-movefood]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const d = trip.days[+b.dataset.day]; d.food ||= {};
+    d.food[b.dataset.to] = d.food[b.dataset.movefood]; d.food[b.dataset.movefood] = null;
+    commit(); toast("Moved to dinner");
   });
   $$(".pc [data-clearslot]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); setFood(+b.dataset.day, b.dataset.clearslot, null); });
   $$(".pc [data-cafefirst]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const d = trip.days[+b.dataset.day]; d.food = { ...(d.food || {}), cafe: b.dataset.cafefirst }; d.cafeFirst = true; commit(); toast(`${placeById(trip, b.dataset.cafefirst).name} first, then on you go`); });
@@ -885,7 +931,7 @@ function openSuburbPanel(name) {
   const s = suburbOf(trip, name);
   const ps = s.order.map((id) => placeById(trip, id)).filter((p) => p && !p.removed);
   openPanel(`<span class="sub-pill f-${col(s)}">suburb</span><h3>${h(name)}</h3>
-    <p class="addr">${s.station ? `starts at ${h(s.station.name)}` : "no tram stop found nearby"}</p>
+    <p class="addr">${s.station ? `starts at ${h(s.station.name)}` : "no stop found nearby"}</p>
     <ol>${ps.map((p) => `<li>${h(p.name)}<br>${weekDots(p)}</li>`).join("")}</ol>
     <label class="field"><span>Put on day</span><select id="sDay"><option value="-1">not scheduled</option>${trip.days.map((d, i) => { const shut = ps.some((p) => closedOn(p, parseDate(d.date).getDay())); return `<option value="${i}" ${d.suburbs.includes(name) ? "selected" : ""}>${dayLabel(d.date, i)}${shut ? " (something shut)" : ""}</option>`; }).join("")}</select></label>`);
   $("#sDay").onchange = (e) => { assign({ type: "suburb", id: name }, +e.target.value); closePanel(); };
@@ -900,7 +946,9 @@ function openSlotPanel(di, key) {
   const onWay = new Set((trip.days[di].extras || []).map((x) => x.id));
   const opts = trip.places.filter((p) => !p.removed && slot.accepts.includes(p.category) && !onWay.has(p.id)).map((p) => {
     const d = Math.min(at ? hav(at, p) : Infinity, next ? hav(next, p) : Infinity);
-    return { p, d: isFinite(d) ? d : null, open: openAt(p, s.wd, it.t, 20), why: closedOn(p, s.wd) ? "closed today" : "closed then" };
+    const open = mealOk(p, s.wd, it.t, 20);
+    const later = !open && key !== "dinner" ? nextMealTime(p, s.wd, it.t, 30) : null;
+    return { p, d: isFinite(d) ? d : null, open, why: closedOn(p, s.wd) ? "closed today" : later != null && later >= 17 * 60 ? `dinner only today, opens ${fmt(later)}` : later != null ? `not till ${fmt(later)}` : "closed then" };
   }).sort((a, b) => (b.open - a.open) || ((a.d ?? 1e9) - (b.d ?? 1e9)));
   openPanel(`<span class="sub-pill f-butter">${slot.label} · ${WD_LONG[s.wd]} ~${fmt(it.t)}</span>
     <h3>Pick a ${slot.label.toLowerCase()} spot</h3>
@@ -938,81 +986,156 @@ $("#tripsBtn").onclick = () => {
   const o = $("#openLocal"); if (o) o.onclick = () => { closeModal(); openTrip(t); };
   const g = $("#goSignIn"); if (g) g.onclick = showAuth;
 };
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
-const cleanEmail = (v) => String(v || "").trim().toLowerCase().slice(0, 254);
+/* ===== account forms: standard field-by-field validation and messages ===== */
+const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+const cleanEmail = (v) => String(v || "").trim().toLowerCase();
+const COMMON_PW = ["password", "password1", "password123", "passw0rd", "12345678", "123456789", "1234567890", "qwerty123", "qwertyuiop", "iloveyou", "11111111", "abc12345", "letmein1", "welcome1", "admin123", "sunshine1", "football1", "baseball1", "trustno1", "Password1!", "Qwerty123!"];
+const PW_RULES = [
+  { id: "len", text: "At least 8 characters", ok: (p) => p.length >= 8 },
+  { id: "upper", text: "An uppercase letter (A–Z)", ok: (p) => /[A-Z]/.test(p) },
+  { id: "lower", text: "A lowercase letter (a–z)", ok: (p) => /[a-z]/.test(p) },
+  { id: "num", text: "A number (0–9)", ok: (p) => /\d/.test(p) },
+  { id: "sym", text: "A symbol, like ! ? # or %", ok: (p) => /[^A-Za-z0-9\s]/.test(p) },
+];
+const MSG = {
+  emailEmpty: "Enter your email address",
+  emailFormat: "Enter an email address in the correct format, like name@example.com",
+  emailLong: "Email address must be 254 characters or fewer",
+  pwEmpty: "Enter your password",
+  pwShort: "Password must be at least 8 characters",
+  pwLong: "Password must be 72 characters or fewer",
+  pwRules: "Password must include an uppercase letter, a lowercase letter, a number and a symbol",
+  pwCommon: "This password is too common. Choose one that's harder to guess",
+  pwHasEmail: "Password must not contain your email address",
+  pwSpaces: "Password must not start or end with a space",
+  confirmEmpty: "Confirm your password",
+  confirmMismatch: "Passwords do not match",
+};
+function checkEmail(v) {
+  const e = cleanEmail(v);
+  if (!e) return MSG.emailEmpty;
+  if (e.length > 254) return MSG.emailLong;
+  if (!EMAIL_RE.test(e)) return MSG.emailFormat;
+  return null;
+}
+function checkNewPassword(pw, email) {
+  if (!pw) return MSG.pwEmpty;
+  if (pw.length < 8) return MSG.pwShort;
+  if (pw.length > 72) return MSG.pwLong; // bcrypt only uses the first 72 bytes
+  if (pw !== pw.trim()) return MSG.pwSpaces;
+  if (!PW_RULES.every((r) => r.ok(pw))) return MSG.pwRules;
+  if (COMMON_PW.some((c) => c.toLowerCase() === pw.toLowerCase())) return MSG.pwCommon;
+  const local = cleanEmail(email).split("@")[0];
+  if (local.length >= 4 && pw.toLowerCase().includes(local)) return MSG.pwHasEmail;
+  return null;
+}
+/** Turn server / network errors into plain, standard messages (never reveals whether an account exists). */
 function authError(e) {
   const m = String(e?.message || e || "");
-  if (/invalid login/i.test(m)) return "That email and password don't match. Check them, or create an account.";
-  if (/not confirmed/i.test(m)) return "Confirm your email first: check your inbox for the link we sent.";
-  if (/already registered|already exists/i.test(m)) return "There's already an account with that email. Sign in instead.";
-  if (/rate limit|too many/i.test(m)) return "Too many tries. Wait a minute and try again.";
-  if (/password/i.test(m)) return m;
-  return m || "Something went wrong. Try again.";
+  if (/invalid login|invalid credentials|invalid grant/i.test(m)) return "Incorrect email or password";
+  if (/not confirmed/i.test(m)) return "Confirm your email address before signing in. Check your inbox for the link we sent";
+  if (/rate limit|too many|429/i.test(m)) return "Too many attempts. Wait a few minutes, then try again";
+  if (/weak|pwned|leaked|compromised/i.test(m)) return "This password has appeared in a data breach. Choose a different one";
+  if (/fetch|network|connect/i.test(m)) return "We couldn't connect. Check your internet connection and try again";
+  if (/signups? not allowed|disabled/i.test(m)) return "New accounts can't be created right now. Try again later";
+  return "Something went wrong. Try again";
 }
-function wireForm(form, check, submit) {
-  const btn = form.querySelector('[type="submit"]'), err = form.querySelector(".auth-err");
-  const update = () => { btn.disabled = !!check(); };
-  form.addEventListener("input", () => { err.textContent = ""; update(); });
-  update();
+
+/** One field's error under it, linked for screen readers. */
+function setFieldError(input, msg) {
+  const box = input.closest("label") || input.parentElement;
+  let p = box.querySelector(".field-err");
+  if (!p) { p = document.createElement("span"); p.className = "field-err"; p.id = input.id + "-err"; box.querySelector(".lbl-row, span")?.after(p); }
+  p.textContent = msg || "";
+  input.setAttribute("aria-invalid", msg ? "true" : "false");
+  if (msg) input.setAttribute("aria-describedby", p.id); else input.removeAttribute("aria-describedby");
+  box.classList.toggle("has-err", !!msg);
+}
+function showSummary(form, errors) {
+  const sum = form.querySelector(".err-summary");
+  if (!errors.length) { sum.hidden = true; sum.innerHTML = ""; return; }
+  sum.innerHTML = `<b>There's a problem</b><ul>${errors.map(([inp, m]) => `<li><a href="#${inp.id}">${h(m)}</a></li>`).join("")}</ul>`;
+  sum.hidden = false; sum.focus();
+  $$("a", sum).forEach((a) => a.onclick = (e) => { e.preventDefault(); $(a.getAttribute("href")).focus(); });
+}
+function formStatus(form, msg, ok = false) { const p = form.querySelector(".auth-status"); p.textContent = msg || ""; p.classList.toggle("ok", ok); }
+function pwToggle(input) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "pw-toggle"; b.textContent = "show";
+  b.setAttribute("aria-label", "Show password"); b.setAttribute("aria-pressed", "false");
+  b.onclick = () => { const show = input.type === "password"; input.type = show ? "text" : "password"; b.textContent = show ? "hide" : "show"; b.setAttribute("aria-pressed", String(show)); b.setAttribute("aria-label", show ? "Hide password" : "Show password"); };
+  input.after(b);
+}
+/** fields: [input, checkFn]. Errors appear when you leave a field or press the button; the button never submits a bad form. */
+function wireForm(form, fields, submit) {
+  const btn = form.querySelector('[type="submit"]');
+  const touched = new Set();
+  fields.forEach(([inp, check]) => {
+    inp.addEventListener("blur", () => { if (inp.value) touched.add(inp); if (touched.has(inp)) setFieldError(inp, check()); });
+    inp.addEventListener("input", () => { formStatus(form, ""); if (touched.has(inp)) setFieldError(inp, check()); });
+  });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const problem = check(); if (problem) { err.textContent = problem; return; }
-    btn.disabled = true; err.textContent = ""; err.classList.remove("ok");
-    try { const ok = await submit(); if (ok) { err.classList.add("ok"); err.textContent = ok; } }
-    catch (ex) { err.textContent = authError(ex); }
-    finally { update(); }
+    const errors = [];
+    fields.forEach(([inp, check]) => { touched.add(inp); const m = check(); setFieldError(inp, m); if (m) errors.push([inp, m]); });
+    showSummary(form, errors);
+    if (errors.length) return;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true"); formStatus(form, "");
+    try { const ok = await submit(); if (ok) formStatus(form, ok, true); }
+    catch (ex) { formStatus(form, authError(ex)); }
+    finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
   });
 }
+const formShell = (id, inner, button) => `<form id="${id}" novalidate>
+  <div class="err-summary" role="alert" tabindex="-1" hidden></div>
+  ${inner}
+  <div class="row"><button class="rubber small" type="submit">${button}</button></div>
+  <p class="note auth-status" role="status" aria-live="polite"></p>
+</form>`;
+
 function showAuth() { showSignIn(); }
 function showSignIn() {
   openModal(`<h3>sign in</h3>
-    <p>Save your trips to your account and pick them up on any device. Optional: without an account your trip stays in this browser.</p>
-    <form id="signInForm" novalidate>
-      <label><span>Email</span><input id="siEmail" type="email" autocomplete="email" maxlength="254" required></label>
-      <label><span>Password</span><input id="siPass" type="password" autocomplete="current-password" maxlength="128" required></label>
-      <div class="row"><button class="rubber small" type="submit">sign in</button><button type="button" class="typelink" id="siMagic">forgot it? email me a sign-in link</button></div>
-      <p class="note err auth-err" role="alert"></p>
-    </form>
+    <p>Save your trips and pick them up on any device. Optional: without an account your trip stays in this browser.</p>
+    ${formShell("signInForm", `
+      <label><span>Email address</span><input id="siEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254"></label>
+      <label class="pw-field"><span>Password</span><input id="siPass" type="password" autocomplete="current-password" maxlength="72"></label>
+      <p class="forgot"><button type="button" class="typelink" id="siMagic">Forgotten your password? Email me a sign-in link</button></p>`, "sign in")}
     <p class="switch">New here? <button type="button" class="typelink" id="toSignUp">Create an account</button></p>`);
-  const f = $("#signInForm");
-  wireForm(f, () => {
-    if (!EMAIL_RE.test(cleanEmail($("#siEmail").value))) return "Enter your email address.";
-    if (!$("#siPass").value) return "Enter your password.";
-    return null;
-  }, async () => { await store.signIn(cleanEmail($("#siEmail").value), $("#siPass").value); closeModal(); toast("Signed in"); return null; });
+  const f = $("#signInForm"), em = $("#siEmail"), pw = $("#siPass");
+  pwToggle(pw);
+  wireForm(f, [[em, () => checkEmail(em.value)], [pw, () => (pw.value ? null : MSG.pwEmpty)]],
+    async () => { await store.signIn(cleanEmail(em.value), pw.value); closeModal(); toast("Signed in"); return null; });
   $("#siMagic").onclick = async () => {
-    const em = cleanEmail($("#siEmail").value), err = f.querySelector(".auth-err");
-    if (!EMAIL_RE.test(em)) { err.textContent = "Type your email above first, then tap the link again."; return; }
-    try { await store.magicLink(em); err.classList.add("ok"); err.textContent = "Sign-in link sent. Check your inbox."; }
-    catch (ex) { err.classList.remove("ok"); err.textContent = authError(ex); }
+    const m = checkEmail(em.value); setFieldError(em, m); if (m) { em.focus(); return; }
+    try { await store.magicLink(cleanEmail(em.value)); formStatus(f, "If there's an account for that email, we've sent a sign-in link. Check your inbox.", true); }
+    catch (ex) { formStatus(f, authError(ex)); }
   };
   $("#toSignUp").onclick = showSignUp;
-  $("#siEmail").focus();
+  em.focus();
 }
 function showSignUp() {
   openModal(`<h3>create an account</h3>
     <p>So your trips are saved and you can keep adding to them from anywhere.</p>
-    <form id="signUpForm" novalidate>
-      <label><span>Email</span><input id="suEmail" type="email" autocomplete="email" maxlength="254" required></label>
-      <label><span>Password <small>(at least 8 characters, with a letter and a number)</small></span><input id="suPass" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
-      <label><span>Type it again</span><input id="suPass2" type="password" autocomplete="new-password" maxlength="128" required></label>
-      <div class="row"><button class="rubber small" type="submit">create account</button></div>
-      <p class="note err auth-err" role="alert"></p>
-    </form>
-    <p class="switch">Already have one? <button type="button" class="typelink" id="toSignIn">Sign in</button></p>`);
-  wireForm($("#signUpForm"), () => {
-    const pw = $("#suPass").value;
-    if (!EMAIL_RE.test(cleanEmail($("#suEmail").value))) return "Enter a valid email address.";
-    if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "Password needs 8+ characters, with at least one letter and one number.";
-    if (pw !== $("#suPass2").value) return "The two passwords don't match.";
-    return null;
-  }, async () => {
-    const r = await store.signUp(cleanEmail($("#suEmail").value), $("#suPass").value);
-    if (r?.session) { closeModal(); toast("Account created, you're signed in"); return null; }
-    return "Nearly there: we've emailed you a link to confirm your account. Click it, then sign in.";
+    ${formShell("signUpForm", `
+      <label><span>Email address</span><input id="suEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254"></label>
+      <label class="pw-field"><span>Create a password</span><input id="suPass" type="password" autocomplete="new-password" maxlength="72" aria-describedby="pwRules"></label>
+      <ul class="pw-rules" id="pwRules" aria-live="polite">${PW_RULES.map((r) => `<li data-rule="${r.id}"><span class="tick" aria-hidden="true"></span>${r.text}</li>`).join("")}</ul>
+      <label class="pw-field"><span>Confirm password</span><input id="suPass2" type="password" autocomplete="new-password" maxlength="72"></label>`, "create account")}
+    <p class="switch">Already have an account? <button type="button" class="typelink" id="toSignIn">Sign in</button></p>`);
+  const f = $("#signUpForm"), em = $("#suEmail"), pw = $("#suPass"), pw2 = $("#suPass2");
+  pwToggle(pw); pwToggle(pw2);
+  pw.addEventListener("input", () => PW_RULES.forEach((r) => $(`[data-rule="${r.id}"]`, f).classList.toggle("met", r.ok(pw.value))));
+  wireForm(f, [
+    [em, () => checkEmail(em.value)],
+    [pw, () => checkNewPassword(pw.value, em.value)],
+    [pw2, () => (!pw2.value ? MSG.confirmEmpty : pw2.value !== pw.value ? MSG.confirmMismatch : null)],
+  ], async () => {
+    const r = await store.signUp(cleanEmail(em.value), pw.value);
+    if (r?.session) { closeModal(); toast("Account created. You're signed in"); return null; }
+    return "Check your inbox: we've sent a link to confirm your email address. Click it, then sign in.";
   });
   $("#toSignIn").onclick = showSignIn;
-  $("#suEmail").focus();
+  em.focus();
 }
 async function showMyTrips() {
   openModal(`<h3>my trips</h3><p>${h(user.email)}</p><ul class="trip-list" id="tList"><li>loading...</li></ul>
@@ -1073,8 +1196,23 @@ $("#exportBtn").onclick = () => {
 };
 
 /* ================= real walking/transit times (via Supabase) ================= */
+/* trips made before the better tram-stop finder get their stops looked up again, once */
+let stationsBusy = false;
+async function refreshStations() {
+  if (!trip || trip.demo || stationsBusy || (trip.stationVersion || 0) >= 3 || !backendConfigured()) return;
+  stationsBusy = true;
+  try {
+    const subs = trip.suburbs.filter((x) => x.order.length && x.center);
+    const st = await makeApi(false).findStations(subs.map((x) => x.center), subs.map((x) => x.name));
+    subs.forEach((x, i) => { if (st[i]) { x.station = st[i]; if (!x.start) x.order = orderFromStation(x.station, x.order.map((id) => placeById(trip, id)).filter(Boolean)); } });
+    trip.stationVersion = 3; store.local.save(trip); render();
+  } catch (e) { console.warn("station refresh failed", e); }
+  finally { stationsBusy = false; }
+}
+
 let legsBusy = false;
 async function ensureLegs() {
+  refreshStations();
   if (!trip || trip.demo || legsBusy || !backendConfigured()) return;
   const want = new Map();
   const add = (l, departAt) => { if (l && l.est && l.key && !trip.legs[l.key] && !want.has(l.key)) want.set(l.key, { from: l.from, to: l.to, mode: l.mode, departAt }); };

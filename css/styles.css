@@ -547,4 +547,72 @@ input[type=date].hand-in, input[type=time].hand-in { font-size: 13px; }
 .auth-err.ok { color: var(--blue-ink); }
 .modal-card .switch { margin: 16px 0 0; border-top: 1px dotted var(--rule); padding-top: 12px; }
 .modal-card label small { text-transform: none; letter-spacing: 0; font-family: var(--type); font-weight: 400; color: var(--ink-soft); }
-.rubber:disabled { opacity: .35; cursor: not-allowed; transform: rotate(-3deg); }
+.rubber:disabled { opacity: .5; cursor: progress; transform: rotate(-3deg); }
+
+/* account forms: standard error pattern */
+.err-summary { border: 2px solid var(--red-ink); background: rgba(184,68,47,.06); padding: 10px 14px; margin: 4px 0 14px; outline: none; }
+.err-summary b { font-family: var(--label); text-transform: uppercase; letter-spacing: .12em; font-size: 11px; color: var(--red-ink); }
+.err-summary ul { margin: 6px 0 0; padding-left: 18px; }
+.err-summary a { color: var(--red-ink); font-family: var(--type); font-size: 12.5px; }
+.field-err { display: block; font-family: var(--type); font-size: 12px; color: var(--red-ink); font-weight: 700; text-transform: none; letter-spacing: 0; margin: 2px 0; }
+.modal-card label.has-err { border-left: 3px solid var(--red-ink); padding-left: 10px; }
+.modal-card label.has-err input { border-bottom-color: var(--red-ink); border-bottom-width: 2px; }
+.modal-card input:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
+.pw-field { position: relative; }
+.pw-toggle { position: absolute; right: 0; bottom: 8px; font-family: var(--type); font-size: 11.5px; text-decoration: underline; color: var(--ink-soft); }
+.pw-field input { padding-right: 46px; }
+.pw-rules { list-style: none; margin: -4px 0 14px; padding: 0; font-family: var(--type); font-size: 11.5px; color: var(--ink-soft); display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; }
+.pw-rules li { display: flex; align-items: center; gap: 6px; }
+.pw-rules .tick { width: 12px; height: 12px; border: 1.3px solid var(--ink-soft); border-radius: 50%; flex: 0 0 auto; }
+.pw-rules li.met { color: var(--ink); }
+.pw-rules li.met .tick { background: var(--blue-ink); border-color: var(--blue-ink); box-shadow: inset 0 0 0 2px var(--white); }
+.forgot { margin: -4px 0 6px; }
+.auth-status { min-height: 1em; color: var(--red-ink); font-weight: 700; }
+.auth-status.ok { color: var(--blue-ink); }
+
+.modal-card label > span.field-err { font-family: var(--type); font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--red-ink); font-weight: 700; }
+/* the save ticket: tucked under the account link, same spot on every page */
+.nav-r { position: relative; }
+.save-ticket { position: absolute; top: calc(100% + 8px); right: -6px; z-index: 35; width: 112px; aspect-ratio: 2.6; background: center / 100% 100% no-repeat; display: flex; align-items: center; justify-content: center; padding: 0 30px 0 10px; transform: rotate(3deg); filter: drop-shadow(0 2px 3px rgba(43,38,34,.3)); transition: transform .15s; }
+.save-ticket span { font-family: var(--label); font-weight: 700; text-transform: uppercase; letter-spacing: .22em; font-size: 13px; color: var(--paper); }
+.save-ticket:hover { transform: rotate(0) translateY(-2px); }
+.save-ticket:focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 3px; }
+.save-ticket.stamped { animation: stampit .35s ease; }
+@keyframes stampit { 40% { transform: rotate(-2deg) scale(.9); } 100% { transform: rotate(3deg) scale(1); } }
+.save-ticket[hidden] { display: none; }
+
+/* ===== suburbs as paper index cards (not flat folders) ===== */
+#board .folder { background-color: var(--card); border-radius: 0; padding: 30px 18px 20px 34px; box-shadow: var(--paper-shadow);
+  background-image: repeating-linear-gradient(transparent 0 27px, rgba(42,74,156,.10) 27px 28px); background-position: 0 64px; }
+#board .folder:nth-child(odd) { transform: rotate(-.5deg); } #board .folder:nth-child(even) { transform: rotate(.5deg); }
+#board .folder::before { content: ""; position: absolute; top: 0; bottom: 0; left: 22px; width: 2px; height: auto; background: var(--sc); opacity: .55; border-radius: 0; clip-path: none; }
+#board .folder-tab { top: -12px; left: 30px; padding: 5px 14px; background: color-mix(in srgb, var(--sc) 70%, transparent); clip-path: polygon(3% 0, 97% 4%, 100% 50%, 96% 100%, 2% 96%, 0 50%); transform: rotate(-2deg); }
+#board .sub-tk { position: absolute; top: -16px; right: 10px; width: 96px; transform: rotate(7deg); filter: drop-shadow(0 2px 2px rgba(43,38,34,.25)); pointer-events: none; }
+#board .folder h3 { margin: 6px 0 12px; padding-right: 70px; }
+#board .stub { background: transparent; -webkit-mask: none; mask: none; border: 1.5px dashed var(--sc); padding: 8px 12px; }
+#board .card { background: transparent; box-shadow: none; padding: 9px 26px 10px 32px; border-bottom: 1px dotted rgba(43,38,34,.25); }
+#board .card:hover { background: rgba(255,255,255,.5); }
+#board .card .num { left: 2px; background: var(--sc); border-color: var(--sc); color: #fff; }
+#board .leg { border-left-color: var(--sc); margin-left: 12px; }
+#board .food-sec { border-top: 1px dashed var(--sc); }
+#board .mini-tag { background: var(--white); }
+#board .mini-tag::before { background: var(--sc); }
+
+/* little pennant flags: suburbs (and the exact places) you can walk between */
+.nb-flags { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.nb-flag { position: relative; display: inline-flex; align-items: center; gap: 6px; font-family: var(--type); font-size: 11px; color: var(--ink); background: color-mix(in srgb, var(--fc) 45%, var(--white)); padding: 3px 18px 3px 16px; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%); }
+.nb-flag::before { content: ""; position: absolute; left: 6px; top: 3px; bottom: 3px; width: 2px; background: var(--ink); opacity: .6; }
+button.nb-flag { cursor: pointer; }
+button.nb-flag:hover { background: color-mix(in srgb, var(--fc) 70%, var(--white)); }
+.nb-flag.mini { display: inline-flex; margin-top: 5px; font-size: 10.5px; padding: 2px 16px 2px 14px; }
+#board .folder.flash { animation: flash 1.2s ease; }
+@keyframes flash { 0%, 100% { box-shadow: var(--paper-shadow); } 30% { box-shadow: 0 0 0 4px var(--sc), var(--paper-shadow); } }
+
+.nb-flags { gap: 4px 10px; margin: -6px 0 10px; }
+.nb-pennant { display: inline-flex; flex-direction: column; align-items: flex-start; cursor: pointer; transform-origin: 8% 90%; transition: transform .2s; }
+.nb-pennant:hover { transform: rotate(-4deg); }
+.nb-pennant:hover .pennant path:nth-of-type(3) { filter: brightness(1.06); }
+.nb-pennant .pennant { display: block; margin-left: -6px; }
+.nb-note { font-family: var(--type); font-size: 10.5px; color: var(--ink-soft); margin: -4px 0 0 14px; }
+.nb-mini { display: flex; align-items: center; gap: 4px; font-family: var(--type); font-size: 10.5px; color: var(--ink-soft); margin-top: 4px; }
+.nb-mini .pennant { flex: 0 0 auto; }

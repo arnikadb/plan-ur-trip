@@ -1,6 +1,6 @@
 # Plan Ur Trip! ✈
 
-Paste in your list of places. The app looks each one up on Google Maps, groups them by suburb, starts each suburb at its nearest tram stop and walks you from place to place heading away from it. Cafés and restaurants go into a separate **food pile**, so you can drop them into Cafe / Lunch / Dinner slots on each day. Everything is walking and public transport, never driving.
+Paste in your list of places. The app looks each one up on Google Maps, groups them by suburb, starts each suburb at its nearest public transport stop (trams in Melbourne, trains / CityCat / buses in Brisbane, light rail on the Gold Coast...) and walks you from place to place heading away from it. Cafés and restaurants go into a separate **food pile**, so you can drop them into Cafe / Lunch / Dinner slots on each day. Everything is walking and public transport, never driving.
 
 **The flow:** home → *where to?* (index-card form) → *planning…* → **Suburbs page** → press the **organise →** arrow → **Itinerary** (Calendar / Day by day).
 

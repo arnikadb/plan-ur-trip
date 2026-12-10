@@ -53,7 +53,7 @@ export function makeApi(demo) {
       return res.map((r) => r?.place || null);
     },
     async findStations(points) {
-      const res = await batch(points.map((at) => ({ action: "nearbyStation", at, radius: 2500 })));
+      const res = await batch(points.map((at) => ({ action: "nearbyStation", at: { lat: at.lat, lng: at.lng }, radius: 2500 })));
       return res.map((r) => r?.station || null);
     },
     async autocomplete(input, kind, bias, session) {
@@ -61,7 +61,8 @@ export function makeApi(demo) {
       return r?.suggestions || [];
     },
     async routes(reqs) {
-      const res = await batch(reqs.map((r) => ({ action: "route", from: r.from, to: r.to, mode: r.mode, departAt: r.departAt })));
+      const pt = (p) => ({ lat: p.lat, lng: p.lng }); // just coordinates, not the whole place
+      const res = await batch(reqs.map((r) => ({ action: "route", from: pt(r.from), to: pt(r.to), mode: r.mode, departAt: r.departAt })));
       return res.map((r) => (r && r.mins != null ? r : null));
     },
   };

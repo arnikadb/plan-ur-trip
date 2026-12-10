@@ -1,3 +1,8 @@
+/** "JUNGLES JUNGLES" -> "Jungles Jungles" (short vowel-less acronyms like NGV stay) */
+export function unshout(n) {
+  if (!n || /[a-z]/.test(n) || !/[A-Z]{4,}/.test(n)) return n;
+  return n.replace(/[A-Z][A-Z'’]*/g, (w) => (w.length <= 3 && !/[AEIOU]/.test(w)) ? w : w[0] + w.slice(1).toLowerCase());
+}
 // Every trip that enters the app (this browser, your account, or an uploaded .json file) is rebuilt
 // field by field here: only known fields, the right types, sane lengths. Anything else is dropped.
 // Rendering also escapes all text, so even odd-but-allowed values can't become HTML or script.
@@ -31,7 +36,7 @@ function place(p) {
   if (!pid || !at) return null;
   const periods = p.periods === null ? null : arr(p.periods, 60, period);
   return {
-    id: pid, name: str(p.name, 200) || "Untitled place", inputName: str(p.inputName, 200), address: str(p.address, 300),
+    id: pid, name: unshout(str(p.name, 200)) || "Untitled place", inputName: str(p.inputName, 200), address: str(p.address, 300),
     lat: at.lat, lng: at.lng, suburb: str(p.suburb, 100) || "Other",
     types: arr(p.types, 30, (t) => (typeof t === "string" && /^[a-z_]{1,60}$/.test(t) ? t : null)),
     primaryType: typeof p.primaryType === "string" && /^[a-z_]{1,60}$/.test(p.primaryType) ? p.primaryType : null,
@@ -65,7 +70,7 @@ export function sanitizeTrip(t) {
     if (!s || typeof s !== "object") return null;
     const name = str(s.name, 100); if (!name) return null;
     return {
-      name, station: s.station ? stop(s.station, ["tram", "train", "bus"]) : null, start: s.start ? stop(s.start, ["custom", "tram", "train", "bus"]) : null,
+      name, station: s.station ? stop(s.station, ["tram", "train", "ferry", "bus"]) : null, start: s.start ? stop(s.start, ["custom", "tram", "train", "ferry", "bus"]) : null,
       color: int(s.color, 0, 99) ?? 0, order: arr(s.order, 1000, known), center: point(s.center),
     };
   });
@@ -81,7 +86,7 @@ export function sanitizeTrip(t) {
       extras: arr(d.extras, 50, (x) => { const xid = known(x?.id); return xid ? { id: xid, after: typeof x.after === "string" ? str(x.after, 120) : null } : null; }),
       custom: d.custom && typeof d.custom === "object" ? {
         key: str(d.custom.key, 70000),
-        segments: arr(d.custom.segments, 50, (g) => (g && typeof g === "object" ? { label: str(g.label, 200), start: g.start ? stop(g.start, ["tram", "train", "bus", "custom"]) : null, ids: arr(g.ids, 1000, known), color: int(g.color, 0, 99) ?? 0 } : null)),
+        segments: arr(d.custom.segments, 50, (g) => (g && typeof g === "object" ? { label: str(g.label, 200), start: g.start ? stop(g.start, ["tram", "train", "ferry", "bus", "custom"]) : null, ids: arr(g.ids, 1000, known), color: int(g.color, 0, 99) ?? 0 } : null)),
       } : null,
     };
   });
@@ -97,11 +102,12 @@ export function sanitizeTrip(t) {
   return {
     id: id(t.id) || Math.random().toString(36).slice(2, 10), title: str(t.title, 120) || "My trip", destination: str(t.destination, 120),
     startDate: date(t.startDate), endDate: date(t.endDate), dayStart: time(t.dayStart) || "09:00", flexStart: bool(t.flexStart),
-    hotel: hotel ? { name: str(t.hotel.name, 200) || "Hotel", address: str(t.hotel.address, 300), ...hotel } : null,
+    hotel: hotel ? { name: unshout(str(t.hotel.name, 200)) || "Hotel", address: str(t.hotel.address, 300), ...hotel } : null,
     center: point(t.center), places, suburbs, days, legs, mode: oneOf(t.mode, ["place", "suburb"], "place"),
     demo: bool(t.demo), organised: bool(t.organised), notFound: arr(t.notFound, 200, (s) => str(s, 200) || null),
     draft: t.draft && typeof t.draft === "object" ? { itinerary: str(t.draft.itinerary, 50000), destination: str(t.draft.destination, 120), hotel: str(t.draft.hotel, 200) } : undefined,
     ui: t.ui && typeof t.ui === "object" ? { view: oneOf(t.ui.view, ["calendar", "day"], "calendar"), dayIdx: int(t.ui.dayIdx, 0, 60) ?? 0 } : undefined,
+    stationVersion: int(t.stationVersion, 0, 9) ?? 0,
     remoteId: uuid(t.remoteId),
   };
 }

@@ -52,7 +52,7 @@ function normalise(x) {
     name: String(pick("place", "name", "title") || "").trim(),
     address: pick("address", "street") ? String(pick("address", "street")).trim() : null,
     category: TAGS[type] || null,
-    minutes: Number(pick("minute", "duration", "time")) || null,
+    minutes: Number(pick("minute", "duration", "time")) || (type === "shopping" ? 20 : null), // shops: ~20 min browse
     area: pick("area", "suburb") ? String(pick("area", "suburb")).trim() : null,
     notes: pick("note", "description") ? String(pick("note", "description")).trim() : null,
     hoursText: pick("hours", "opening") ? String(pick("hours", "opening")).trim() : null,
