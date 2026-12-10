@@ -1,7 +1,7 @@
 import {
   WD, WD_LONG, SLOTS, isFood, fmt, parseDate, dateRange, categoryFromTypes, defaultVisit,
   closedOn, openAt, orderFromStation, travel, placeById, suburbOf, scheduleDay, organise,
-  rebuildSuburbs, suburbLoad, hav, dayStops, passingFood, estWalk, estTransit, hoursOn, hoursSummary, startOf, dayClash, replanDay,
+  rebuildSuburbs, suburbLoad, toMin, hav, dayStops, passingFood, estWalk, estTransit, hoursOn, hoursSummary, startOf, dayClash, replanDay,
 } from "./planner.js";
 import { parseText, parseWorkbook } from "./input.js";
 import { makeApi, backendConfigured } from "./api.js";
@@ -9,6 +9,7 @@ import { DEMO_TEXT } from "./demo.js";
 import * as store from "./store.js";
 import { toICS, toImage, mapsLinks, download, safeName, dayLabel } from "./exporter.js";
 import { parseHoursText } from "./hours.js";
+import { attachAutocomplete } from "./autocomplete.js";
 import { icon, slotIcon, postmark, star, clip, seaScene } from "./svg.js";
 
 /* ---------- helpers ---------- */
@@ -49,6 +50,7 @@ function toast(msg, ms = 2800, undo = null) {
 }
 function show(id) {
   screen = id;
+  try { localStorage.setItem("planurtrip.screen", id); } catch { /* ignore */ }
   $$(".screen").forEach((s) => s.classList.toggle("active", s.id === "screen-" + id));
   $("#tray").classList.toggle("show", id === "itinerary");
   syncTraySpace();
@@ -64,10 +66,35 @@ function flyPlane() {
 const setPostmark = () => { $("#destPostmark").innerHTML = postmark(($("#destination").value || "where to").split(",")[0].trim().toUpperCase().slice(0, 13), "PAR AVION", "", { size: 78 }); };
 $("#destination").addEventListener("input", setPostmark);
 
+/* tap anywhere on a date/time box to open its picker, not just the tiny icon */
+$$(".fbox").forEach((box) => {
+  const inp = box.querySelector('input[type="date"], input[type="time"]');
+  if (!inp) return;
+  box.classList.add("tap");
+  box.addEventListener("click", (e) => { if (e.target.closest("select")) return; inp.focus(); try { inp.showPicker(); } catch { /* older browsers just focus */ } });
+});
+
+/* address suggestions while typing (through the Supabase proxy) */
+let destCenter = null;
+const suggestApi = () => makeApi(!backendConfigured());
+attachAutocomplete($("#destination"), {
+  fetch: (q, session) => suggestApi().autocomplete(q, "region", null, session),
+  onPick: async (it) => {
+    setPostmark();
+    try { const [c] = await suggestApi().findPlaces([it.text]); destCenter = c ? { lat: c.lat, lng: c.lng } : null; } catch { destCenter = null; }
+  },
+});
+$("#destination").addEventListener("change", () => { destCenter = null; });
+attachAutocomplete($("#hotel"), {
+  fetch: (q, session) => suggestApi().autocomplete(q, "place", destCenter, session),
+});
+
 /* ================= HOME + SETUP ================= */
 $("#goBtn").onclick = async () => { await flyPlane(); show("setup"); setPostmark(); };
 $("#homeBtn").onclick = $("#logoBtn").onclick = () => { show("home"); refreshResume(); };
 $("#resumeBtn").onclick = () => { const t = store.local.load(); if (t) openTrip(t); };
+// back to setup? bring the draft with it
+$("#goBtn").addEventListener("click", () => { try { fillDraft(JSON.parse(localStorage.getItem(DRAFT_KEY) || "null")); } catch { /* ignore */ } });
 function refreshResume() { $("#resumeBtn").hidden = !store.local.load(); }
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -82,6 +109,22 @@ function updateDays() {
 ["#startDate", "#endDate"].forEach((s) => $(s).addEventListener("change", updateDays));
 updateDays();
 
+/* ----- the setup card is a draft: kept on every keystroke, survives refresh, can be saved to an account ----- */
+const DRAFT_KEY = "planurtrip.draft";
+let draftRemoteId = null;
+const DRAFT_FIELDS = ["destination", "startDate", "endDate", "dayStart", "startMode", "hotel", "itinerary"];
+function readDraft() { const d = {}; DRAFT_FIELDS.forEach((f) => (d[f] = $("#" + f).value)); return d; }
+function saveDraftLocal() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...readDraft(), demoMode, draftRemoteId })); } catch { /* ignore */ } }
+function fillDraft(d) {
+  if (!d) return;
+  DRAFT_FIELDS.forEach((f) => { if (d[f] != null && d[f] !== "") $("#" + f).value = d[f]; });
+  demoMode = !!d.demoMode; draftRemoteId = d.draftRemoteId || draftRemoteId;
+  updateDays(); setPostmark();
+}
+DRAFT_FIELDS.forEach((f) => $("#" + f).addEventListener("input", () => saveDraftLocal()));
+DRAFT_FIELDS.forEach((f) => $("#" + f).addEventListener("change", () => saveDraftLocal()));
+const draftTrip = () => { const d = readDraft(); return { id: "draft", stage: "setup", title: (d.destination ? d.destination.split(",")[0] + " trip" : "Untitled trip"), draft: { ...d, demoMode }, remoteId: draftRemoteId || undefined }; };
+
 let demoMode = false;
 $("#demoBtn").onclick = () => {
   demoMode = true;
@@ -92,6 +135,7 @@ $("#demoBtn").onclick = () => {
   $("#startDate").value = iso(mon); $("#endDate").value = iso(new Date(+mon + 3 * 864e5));
   updateDays(); setPostmark();
   $("#fileHint").textContent = "Demo loaded: sample Gold Coast places with made-up hours. No backend needed.";
+  saveDraftLocal();
 };
 $("#itinerary").addEventListener("input", () => { if (demoMode && $("#itinerary").value !== DEMO_TEXT) demoMode = false; });
 
@@ -108,7 +152,8 @@ $("#fileInput").onchange = async (e) => {
     uploadedItems = parsed.items;
     $("#itinerary").value = itemsToText(parsed.items);
     demoMode = false;
-    $("#fileHint").textContent = `Loaded ${parsed.items.length} places from ${f.name}${parsed.sheet ? ` (${parsed.sheet} tab)` : ""}.`;
+    $("#fileHint").textContent = `Loaded ${parsed.items.length} places from ${f.name}${parsed.sheet ? ` (${parsed.sheet} tab)` : ""}. They're in the list above now.`;
+    saveDraftLocal();
   } catch (ex) { $("#fileHint").textContent = ex.message; }
   e.target.value = "";
 };
@@ -129,12 +174,29 @@ $("#setupForm").onsubmit = async (e) => {
   show("loading");
   try {
     const t = await buildTrip({ destination: $("#destination").value.trim(), start: s, end: en, dayStart: $("#dayStart").value || "09:00", hotel: $("#hotel").value.trim(), items: parsed.items, demo: demoMode });
+    t.draft = readDraft(); // keep the original list so they can go back and add more
+    if (draftRemoteId) t.remoteId = draftRemoteId;
     openTrip(t);
+    if (user && t.remoteId) store.saveRemote(t).catch(() => {});
   } catch (ex) {
     console.error(ex);
     show("setup"); err.textContent = ex.message || "Something went wrong."; err.hidden = false;
   }
 };
+
+$("#setupSave").onclick = async () => {
+  saveDraftLocal();
+  if (!user) { toast(backendConfigured() ? "Saved in this browser. Sign in to keep it in your account." : "Saved in this browser."); return; }
+  try { draftRemoteId = await store.saveRemote(draftTrip()); saveDraftLocal(); toast("Saved to your account. Come back and keep adding any time."); }
+  catch (e) { toast("Couldn't save: " + e.message, 4000); }
+};
+$("#noteSignIn").onclick = () => { if (!backendConfigured()) return noBackend(); showAuth(); };
+function refreshSaveNote() {
+  $("#saveNote").innerHTML = user
+    ? `Signed in as <b>${h(user.email)}</b>. Hit <b>Save for later</b> any time and this trip picks up right here when you open it from My trips.`
+    : `Everything you type here is kept in this browser, even if you refresh. <button type="button" class="typelink" id="noteSignIn">Sign in</button> to save it to your account and keep adding to your list bit by bit, from any device.`;
+  const b = $("#noteSignIn"); if (b) b.onclick = () => { if (!backendConfigured()) return noBackend(); showAuth(); };
+}
 
 const progress = (t) => { $("#progressText").textContent = t; };
 
@@ -179,7 +241,7 @@ async function buildTrip({ destination, start, end, dayStart, hotel, items, demo
 
   const t = {
     id: uid(), title: destination ? `${destination.split(",")[0]} trip` : "My trip", destination, startDate: start, endDate: end,
-    dayStart, hotel: hotelPlace, places, center: bias || centroidOf(places), suburbs: [], legs: {}, mode: "place", demo, organised: false,
+    dayStart, flexStart: $("#startMode").value === "flex", hotel: hotelPlace, places, center: bias || centroidOf(places), suburbs: [], legs: {}, mode: "place", demo, organised: false,
     days: dateRange(start, end).map((date) => ({ date, suburbs: [], places: [], food: {} })), notFound,
   };
   rebuildSuburbs(t);
@@ -199,14 +261,21 @@ async function buildTrip({ destination, start, end, dayStart, hotel, items, demo
 
 /* ================= OPEN / COMMIT ================= */
 function openTrip(t) {
+  if (t.stage === "setup") { // a list still being written
+    draftRemoteId = t.remoteId || null;
+    fillDraft({ ...t.draft, draftRemoteId });
+    saveDraftLocal(); show("setup"); return;
+  }
   trip = t;
+  if (t.ui) { view = t.ui.view || view; dayIdx = t.ui.dayIdx || 0; }
   trip.legs ||= {}; trip.mode ||= "place";
-  dayIdx = 0;
+  if (!t.ui) dayIdx = 0;
   show(trip.organised ? "itinerary" : "suburbs");
   commit();
 }
 let legTimer = null;
 function commit() {
+  if (trip) trip.ui = { view, dayIdx };
   render();
   store.local.save(trip);
   clearTimeout(legTimer); legTimer = setTimeout(ensureLegs, 700);
@@ -224,8 +293,9 @@ $("#clearDaysBtn").onclick = () => {
   commit(); toast("All postcards cleared. Drag stamps on to plan by hand.", 5000, () => { trip.days = JSON.parse(snap); commit(); });
 };
 $("#backToSuburbs").onclick = () => show("suburbs");
+$$("#startTabs button").forEach((b) => (b.onclick = () => { trip.flexStart = b.dataset.start === "flex"; toast(trip.flexStart ? "Flexible: each day starts when your first stop opens" : `Fixed: every day starts at ${fmt(toMin(trip.dayStart))}`); commit(); }));
 $("#reorganiseBtn").onclick = () => { organise(trip); flyPlane(); toast("Re-organised around opening days"); commit(); };
-$$("#viewTabs [data-view]").forEach((b) => (b.onclick = () => { view = b.dataset.view; render(); }));
+$$("#viewTabs [data-view]").forEach((b) => (b.onclick = () => { view = b.dataset.view; trip.ui = { view, dayIdx }; store.local.save(trip); render(); }));
 $("#compactBtn").onclick = () => { compact = !compact; render(); };
 $$("#modeTabs button").forEach((b) => (b.onclick = () => {
   if (trip.mode === b.dataset.mode) return;
@@ -241,6 +311,74 @@ $$("[data-title]").forEach((el) => {
 });
 $$('[data-act="food"]').forEach((b) => (b.onclick = openFoodPanel));
 $$('[data-act="save"]').forEach((b) => (b.onclick = saveTrip));
+$$('[data-act="add"]').forEach((b) => (b.onclick = openAddPanel));
+
+/* keep adding to the list after the trip is planned: new places slot in, the plan you've made stays */
+function openAddPanel() {
+  openPanel(`<h3>Add more places</h3>
+    <p class="addr">One per line, same as the first list (Cafes: / #dinner / ~90 all work). Or upload a filled-in template. Your days stay as they are; new places go into your stamps to drag on.</p>
+    <label class="field"><span>New places</span><textarea id="addText" rows="8" style="font-family:var(--type);font-size:13px;border:1px solid var(--rule);background:var(--white);padding:8px"></textarea></label>
+    <label class="field"><span>Or upload a file</span><input type="file" id="addFile" accept=".xlsx,.xls,.csv,.txt" /></label>
+    <div class="row"><button class="rubber small" id="addGo">add them</button></div>
+    <p class="note" id="addMsg"></p>`);
+  let fileItems = null;
+  $("#addFile").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const parsed = /\.xlsx?$/i.test(f.name) ? await parseWorkbook(await f.arrayBuffer()) : parseText(await f.text());
+      fileItems = parsed.items || []; $("#addMsg").textContent = `${fileItems.length} places ready from ${f.name}.`;
+    } catch (ex) { $("#addMsg").textContent = ex.message; }
+  };
+  $("#addGo").onclick = async () => {
+    const items = [...parseText($("#addText").value).items, ...(fileItems || [])];
+    if (!items.length) { $("#addMsg").textContent = "Add at least one place."; return; }
+    $("#addGo").disabled = true; $("#addMsg").textContent = `looking up ${items.length} places...`;
+    try {
+      const r = await addPlaces(items); closePanel();
+      const bits = [r.added ? `Added ${r.added} place${r.added === 1 ? "" : "s"}, they're in your stamps` : "Nothing new added"];
+      if (r.dupes) bits.push(`${r.dupes} already on your trip`); if (r.missed) bits.push(`couldn't find ${r.missed}`);
+      toast(bits.join(" · "), 5000);
+    }
+    catch (ex) { $("#addMsg").textContent = ex.message; $("#addGo").disabled = false; }
+  };
+}
+async function addPlaces(items) {
+  const api = makeApi(trip.demo);
+  const have = new Set(trip.places.filter((p) => !p.removed).map((p) => p.placeId).filter(Boolean));
+  const queries = items.map((it) => it.address && it.address.includes(",") ? `${it.name}, ${it.address}` : [it.name, it.address, it.area, trip.destination].filter(Boolean).join(", "));
+  const found = await api.findPlaces(queries, trip.center);
+  const added = []; const missed = []; let dupes = 0;
+  items.forEach((it, i) => {
+    const r = found[i];
+    if (!r || r.lat == null) { missed.push(it.name); return; }
+    if (r.placeId && have.has(r.placeId)) { dupes++; return; }
+    have.add(r.placeId);
+    added.push({
+      id: uid(), name: r.name || it.name, inputName: it.name, address: r.address, lat: r.lat, lng: r.lng,
+      suburb: r.suburb || it.area || "Other", types: r.types || [], primaryType: r.primaryType || null,
+      periods: r.periods || parseHoursText(it.hoursText) || null, weekdayText: r.weekdayText || null, mapsUrl: r.mapsUrl || null, placeId: r.placeId || null,
+      hoursFrom: r.periods ? "google" : (parseHoursText(it.hoursText) ? "you" : null), hoursText: it.hoursText || null,
+      booking: !!it.booking, pinDay: it.day ? it.day - 1 : null, region: r.region || null, state: r.state || null,
+      category: it.category || categoryFromTypes(r.types, r.primaryType), visitMins: it.minutes || defaultVisit(r.types, r.primaryType), notes: it.notes || null,
+    });
+  });
+  trip.places.push(...added);
+  const before = new Set(trip.suburbs.map((x) => x.name));
+  rebuildSuburbs(trip);
+  const fresh = trip.suburbs.filter((x) => !before.has(x.name) && x.order.length);
+  if (fresh.length) {
+    const st = await api.findStations(fresh.map((x) => x.center), fresh.map((x) => x.name));
+    fresh.forEach((x, i) => { x.station = st[i] || null; x.order = orderFromStation(x.station, x.order.map((id) => placeById(trip, id))); });
+  }
+  // existing suburbs: re-walk from their start so new stops land in the right order
+  trip.suburbs.filter((x) => before.has(x.name)).forEach((x) => { x.order = orderFromStation(startOf(x), x.order.map((id) => placeById(trip, id)).filter(Boolean)); });
+  trip.draft = trip.draft || {};
+  trip.draft.itinerary = [trip.draft.itinerary, ...items.map((it) => it.name)].filter(Boolean).join("\n");
+  if (missed.length) trip.notFound = [...(trip.notFound || []), ...missed];
+  commit();
+  if (user && trip.remoteId) store.saveRemote(trip).catch(() => {});
+  return { added: added.length, dupes, missed: missed.length };
+}
 
 /* ================= RENDER ================= */
 function render() {
@@ -253,6 +391,7 @@ function render() {
   $$("[data-meta]").forEach((el) => (el.textContent = meta));
   $$("[data-foodcount]").forEach((el) => (el.textContent = `(${food})`));
   $$("#modeTabs button").forEach((b) => b.classList.toggle("on", b.dataset.mode === trip.mode));
+  $$("#startTabs button").forEach((b) => b.classList.toggle("on", (b.dataset.start === "flex") === !!trip.flexStart));
   $$("#viewTabs [data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   $("#compactBtn").textContent = compact ? "show details" : "less clutter";
   $("#compactBtn").hidden = view !== "calendar";
@@ -381,6 +520,10 @@ function postcard(s, opts = {}) {
     ? `<button class="replan" data-replan="${idx}" title="replan this day">${icon.refresh(18)}<span>${h(clash.reason)}. <u>${clash.stale ? "Redo the plan" : "Plan as one walk"}</u></span></button>`
     : day.custom ? `<div class="merged-note">planned as connected walks · <button class="typelink" data-unmerge="${idx}">undo</button></div>` : "";
   const items = s.items.map((it) => {
+    if (it.kind === "start") return `<div class="tl startrow"><span class="t">${fmt(it.t)}</span><div class="what"><div class="nm">${it.flexible ? "leave" : "start"} ${trip.hotel ? "the hotel" : "the day"}</div><div class="mt">${it.flexible ? `just in time for ${h(it.first.name)} opening at ${fmt(it.opens)}` : "your set start time"}</div></div></div>`;
+    if (it.kind === "early") return `<div class="tl"><span class="t"></span><div class="early">${it.cafes.length
+      ? `<b>${h(it.first.name)}</b> doesn't open till ${fmt(it.opens)}. Grab something first: ${it.cafes.map((c) => `<button class="addbtn" data-cafefirst="${c.place.id}" data-day="${idx}">${h(c.place.name)}</button>`).join(" ")}`
+      : `Nothing on your list is open yet. <b>${h(it.first.name)}</b> opens at ${fmt(it.opens)}, so that's ${it.wait} min to kill, or switch to a flexible start.`}</div></div>`;
     if (it.kind === "leg") return legHTML(it, "tl legrow", idx);
     if (it.kind === "extra") {
       return `<div class="tl ${it.closed ? "closed" : ""}"><span class="t">${fmt(it.t)}</span>
@@ -547,6 +690,7 @@ function wirePostcards() {
     toast(`Took ${p.name} off ${WD_LONG[parseDate(d.date).getDay()]}`, 5000, () => { const b4 = JSON.parse(before); d.places = b4.places; d.hidden = b4.hidden; commit(); });
   });
   $$(".pc [data-clearslot]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); setFood(+b.dataset.day, b.dataset.clearslot, null); });
+  $$(".pc [data-cafefirst]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const d = trip.days[+b.dataset.day]; d.food = { ...(d.food || {}), cafe: b.dataset.cafefirst }; d.cafeFirst = true; commit(); toast(`${placeById(trip, b.dataset.cafefirst).name} first, then on you go`); });
   $$(".pc [data-skip]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const d = trip.days[+b.dataset.day]; d.skip = { ...(d.skip || {}), [b.dataset.skip]: true }; commit(); });
   $$(".pc [data-unskip]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const d = trip.days[+b.dataset.day]; if (d.skip) delete d.skip[b.dataset.unskip]; commit(); });
   $$(".pc [data-addhere]").forEach((b) => b.onclick = (e) => {
@@ -603,6 +747,7 @@ function assign(d, i) {
 }
 function setFood(di, slot, placeId) {
   const day = trip.days[di]; day.food ||= {};
+  if (slot === "cafe" && !placeId) day.cafeFirst = false;
   day.food[slot] = placeId || null;
   closePanel(); commit();
   if (placeId) toast(`Added ${placeById(trip, placeId).name}`);
@@ -890,6 +1035,14 @@ async function ensureLegs() {
 
 /* ================= boot ================= */
 refreshResume();
-const setUser = (u) => { user = u; $("#profileBtn").textContent = u ? "Account" : "Sign in"; };
+(() => { // after a refresh, put them back where they were
+  let last = null; try { last = localStorage.getItem("planurtrip.screen"); } catch { /* ignore */ }
+  let d = null; try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch { /* ignore */ }
+  if (d) fillDraft(d);
+  const t = store.local.load();
+  if ((last === "suburbs" || last === "itinerary") && t) openTrip(t);
+  else if (last === "setup" || last === "loading") show("setup");
+})();
+const setUser = (u) => { user = u; $("#profileBtn").textContent = u ? "Account" : "Sign in"; refreshSaveNote(); };
 store.currentUser().then(setUser);
 store.onAuth(setUser);

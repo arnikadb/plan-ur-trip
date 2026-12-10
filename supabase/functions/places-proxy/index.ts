@@ -1,12 +1,12 @@
 // Supabase Edge Function: places-proxy
 // The ONLY place the Google Maps key exists. The browser never sees it.
 //
-// Secrets (set with `supabase secrets set ...`):
+// Secrets (Edge Functions -> Secrets in the dashboard):
 //   GOOGLE_MAPS_API_KEY   – server key with Places API (New) + Routes API enabled
 //   ALLOWED_ORIGINS       – comma list, e.g. https://you.github.io,http://localhost:8080
 //   RATE_LIMIT_PER_HOUR   – optional, default 800 Google calls per visitor IP per hour
 //
-// It only does three narrow jobs, with fixed field masks, so it can't be
+// It only does four narrow jobs, with fixed field masks, so it can't be
 // used as a general-purpose Google proxy.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -28,6 +28,8 @@ const PLACE_MASK = [
 ].join(",");
 const NEARBY_MASK = "places.id,places.displayName,places.location,places.primaryType";
 const ROUTE_MASK = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline";
+const AUTO_MASK = "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat";
+const REGION_TYPES = ["locality", "sublocality", "administrative_area_level_2", "administrative_area_level_1", "country"];
 
 const STATION_TIERS = [
   ["light_rail_station"],                       // trams first
@@ -112,6 +114,25 @@ async function nearbyStation(q: any) {
   return { station: null };
 }
 
+// address / place suggestions while typing (hotel, destination)
+async function autocomplete(q: any) {
+  const input = String(q.input ?? "").slice(0, 120).trim();
+  if (input.length < 2) return { suggestions: [] };
+  const body: any = { input };
+  if (q.kind === "region") body.includedPrimaryTypes = REGION_TYPES;
+  if (validLL(q.bias)) body.locationBias = { circle: { center: ll(q.bias), radius: 40000 } };
+  if (typeof q.session === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(q.session)) body.sessionToken = q.session;
+  const d = await google("https://places.googleapis.com/v1/places:autocomplete", AUTO_MASK, body);
+  return {
+    suggestions: (d.suggestions ?? []).filter((x: any) => x.placePrediction).slice(0, 5).map((x: any) => ({
+      placeId: x.placePrediction.placeId,
+      text: x.placePrediction.text?.text ?? "",
+      main: x.placePrediction.structuredFormat?.mainText?.text ?? x.placePrediction.text?.text ?? "",
+      secondary: x.placePrediction.structuredFormat?.secondaryText?.text ?? "",
+    })),
+  };
+}
+
 async function route(q: any) {
   if (!validLL(q.from) || !validLL(q.to)) throw new Error("bad route points");
   const mode = q.mode === "TRANSIT" ? "TRANSIT" : "WALK"; // no driving, ever
@@ -160,6 +181,7 @@ Deno.serve(async (req) => {
         case "searchText": return await searchText(a);
         case "nearbyStation": return await nearbyStation(a);
         case "route": return await route(a);
+        case "autocomplete": return await autocomplete(a);
         default: return { error: "unknown action" };
       }
     } catch (e) {

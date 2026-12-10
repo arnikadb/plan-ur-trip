@@ -493,7 +493,7 @@ input[type=date].hand-in, input[type=time].hand-in { font-size: 13px; }
 .file-ticket span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-family: var(--label); text-transform: uppercase; letter-spacing: .1em; font-weight: 700; font-size: 11px; line-height: 1.2; color: #1d2347; }
 .file-ticket small { font-family: var(--type); font-size: 7.5px; letter-spacing: 0; font-weight: 400; margin-top: 4px; text-transform: none; }
 .file-ticket:hover { transform: rotate(-2deg) translateY(-2px); }
-.excel-ticket { display: flex; align-items: center; width: 214px; aspect-ratio: 2.6; padding: 0 60px 0 24px; background: center / 100% 100% no-repeat; text-decoration: none; font-family: var(--type); font-size: 11.5px; line-height: 1.35; color: var(--ink); filter: drop-shadow(0 2px 3px rgba(43,38,34,.25)); transform: rotate(-2deg); transition: transform .15s; }
+.excel-ticket { display: flex; align-items: center; justify-content: center; text-align: center; width: 190px; font-size: 11px; aspect-ratio: 2.6; padding: 0 58px 0 26px; background: center / 100% 100% no-repeat; text-decoration: none; font-family: var(--type); font-size: 11.5px; line-height: 1.35; color: var(--ink); filter: drop-shadow(0 2px 3px rgba(43,38,34,.25)); transform: rotate(-2deg); transition: transform .15s; }
 .excel-ticket:hover { transform: rotate(0) translateY(-2px); }
 .tips { position: relative; background: var(--card); box-shadow: var(--paper-shadow); padding: 26px 20px 18px; clip-path: none; }
 .tips-tape { top: -11px; left: 50%; margin-left: -48px; transform: rotate(-3deg); }
@@ -512,3 +512,34 @@ input[type=date].hand-in, input[type=time].hand-in { font-size: 13px; }
   100% { transform: translateY(0) rotate(-2deg); }
 }
 .swipe-plane img { width: 220px; display: block; }
+
+/* address suggestions: a paper slip under the field */
+.ac-list { position: absolute; left: -1px; right: -1px; top: 100%; z-index: 20; list-style: none; margin: 0; padding: 4px 0; background: var(--white); box-shadow: var(--paper-shadow); border: 1px solid var(--ink); border-top: 0; }
+.ac-list li[data-i] { padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; border-bottom: 1px dotted var(--rule); }
+.ac-list li[data-i] b { font-family: var(--hand); color: var(--blue-ink); font-weight: 400; font-size: 14px; }
+.ac-list li[data-i] span { font-family: var(--type); font-size: 11px; color: var(--ink-soft); }
+.ac-list li.on, .ac-list li[data-i]:hover { background: var(--butter); }
+.ac-credit { font-family: var(--type); font-size: 9.5px; color: var(--ink-soft); text-align: right; padding: 4px 10px 2px; }
+
+/* setup: two clear ways in */
+.save-note { margin: 10px 2px 0; font-size: 11.5px; line-height: 1.5; }
+.way2 { margin-top: 20px; padding-top: 14px; border-top: 1px dashed var(--ink-soft); }
+.steps { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; }
+.steps li { display: flex; align-items: center; gap: 10px; }
+.steps .n { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; border: 1.3px solid var(--ink); display: grid; place-items: center; font-family: var(--type); font-size: 12px; font-weight: 700; }
+.steps .step-txt { font-family: var(--type); font-size: 11.5px; line-height: 1.45; }
+.steps .arrow { font-family: var(--type); color: var(--ink-soft); }
+.card-foot { justify-content: flex-end; }
+.card-foot #demoBtn { margin-right: auto; }
+
+.fbox.tap { cursor: pointer; }
+.fbox.tap input { cursor: pointer; }
+.mode-pick { font-family: var(--type); font-size: 10.5px; border: 0; border-top: 1px dotted var(--rule); background: transparent; padding: 4px 0 0; margin-top: 4px; color: var(--ink-soft); cursor: pointer; width: 100%; }
+.daystart { cursor: default; }
+.tl.startrow .what { border-left-style: double; border-left-color: var(--ink); }
+.tl.startrow .nm { font-family: var(--label); text-transform: uppercase; letter-spacing: .12em; font-size: 11px; }
+.early { font-family: var(--type); font-size: 11.5px; line-height: 1.5; background: rgba(242,224,160,.45); border-left: 3px solid var(--red-ink); padding: 7px 10px; }
+.early .addbtn { margin: 3px 4px 0 0; }
+.capture-mode .early .addbtn { display: none; }
+
+@media (max-width: 700px) { .steps { grid-template-columns: 1fr; } }

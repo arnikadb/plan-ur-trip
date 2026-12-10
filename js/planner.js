@@ -243,6 +243,19 @@ export function scheduleDay(trip, idx) {
   const items = []; const legs = [];
   let t = toMin(trip.dayStart);
   let pos = trip.hotel ? { lat: trip.hotel.lat, lng: trip.hotel.lng, name: trip.hotel.name } : null;
+  let startNote = null;
+  const segs0 = daySegments(trip, day);
+  const first = segs0[0]?.places[0];
+  if (trip.flexStart && first && hoursKnown(first) && !always(first) && !closedOn(first, wd)) {
+    // "I'm flexible": leave just in time to arrive as the first place opens
+    let travelMins = 0, at = pos;
+    for (const to of [segs0[0].start, first].filter(Boolean)) { const l = at && travel(trip, at, to); if (l) travelMins += l.mins; at = to; }
+    const opens = windowsOn(first, wd)[0][0];
+    t = Math.max(opens - travelMins, 5 * 60);
+    startNote = { kind: "start", t, flexible: true, opens, first };
+  } else if (first) {
+    startNote = { kind: "start", t, flexible: false };
+  }
   const slotsLeft = [...SLOTS];
   const extras = (day.extras || []).filter((x) => { const p = placeById(trip, x.id); return p && !p.removed; });
   const used = new Set([...Object.values(day.food || {}).filter(Boolean), ...extras.map((x) => x.id)]);
@@ -277,8 +290,9 @@ export function scheduleDay(trip, idx) {
     }
   };
 
-  const segs = daySegments(trip, day);
+  const segs = segs0;
   let n = 0;
+  if (startNote) items.push(startNote);
   const doExtras = (anchor) => {
     extras.filter((x) => x.after === anchor).forEach((x) => {
       const p = placeById(trip, x.id);
@@ -299,9 +313,16 @@ export function scheduleDay(trip, idx) {
         lastAnchor = "start:" + g.label;
         doExtras(lastAnchor);
       }
+      if (n === 0 && day.cafeFirst && slotsLeft[0]?.key === "cafe") doSlot(slotsLeft.shift(), p);
       go(p);
       const dur = p.visitMins || 45;
       const fit = fitVisit(p, wd, t, dur);
+      if (n === 0 && !trip.flexStart && !fit.closed && fit.start - t > 10 && !day.cafeFirst) {
+        const opens = fit.start;
+        const cafes = trip.places.filter((c) => !c.removed && (c.category === "cafe" || c.category === "lunch") && !used.has(c.id) && openAt(c, wd, t, 30))
+          .map((c) => ({ place: c, meters: Math.round(hav(p, c)) })).filter((x) => x.meters < 2500).sort((a, b) => a.meters - b.meters);
+        items.push({ kind: "early", t, opens, wait: opens - t, first: p, cafes: cafes.slice(0, 3) });
+      }
       items.push({ kind: "stop", place: p, t: fit.start, end: fit.start + dur, warn: fit.warn, closed: fit.closed, n: ++n });
       if (!fit.closed) t = fit.start + dur;
       lastAnchor = p.id;

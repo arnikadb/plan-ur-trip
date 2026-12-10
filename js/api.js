@@ -50,6 +50,10 @@ export function makeApi(demo) {
       const res = await batch(points.map((at) => ({ action: "nearbyStation", at, radius: 2500 })));
       return res.map((r) => r?.station || null);
     },
+    async autocomplete(input, kind, bias, session) {
+      const r = await call({ action: "autocomplete", input, kind, bias, session });
+      return r?.suggestions || [];
+    },
     async routes(reqs) {
       const res = await batch(reqs.map((r) => ({ action: "route", from: r.from, to: r.to, mode: r.mode, departAt: r.departAt })));
       return res.map((r) => (r && r.mins != null ? r : null));
@@ -71,4 +75,8 @@ const demoApi = {
     return points.map((_, i) => DEMO_STATIONS[names?.[i]] || null);
   },
   async routes() { return []; }, // demo uses estimates
+  async autocomplete(input) {
+    const n = norm(input);
+    return DEMO_PLACES.filter((p) => norm(p.name).includes(n)).slice(0, 5).map((p) => ({ placeId: "demo", text: p.address, main: p.name, secondary: p.address }));
+  },
 };

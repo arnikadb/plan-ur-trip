@@ -63,9 +63,13 @@
           <div class="fbox"><span class="lbl">Days</span><span class="hand-in" id="daysPill">0 days</span></div>
           <label class="fbox"><span class="lbl">Arriving</span><input type="date" id="startDate" class="hand-in" required /></label>
           <label class="fbox"><span class="lbl">Leaving</span><input type="date" id="endDate" class="hand-in" required /></label>
-          <label class="fbox"><span class="lbl">Day starts</span><input type="time" id="dayStart" class="hand-in" value="09:00" /></label>
+          <div class="fbox daystart"><label for="dayStart" class="lbl">Day starts</label><input type="time" id="dayStart" class="hand-in" value="09:00" />
+            <select id="startMode" class="mode-pick" aria-label="Start time type">
+              <option value="fixed">fixed: start at this time</option>
+              <option value="flex">I'm flexible: start when the first place opens</option>
+            </select></div>
           <label class="fbox span3"><span class="lbl">Staying at (optional)</span><input id="hotel" class="hand-in" placeholder="hotel, airbnb, a mate's couch" /></label>
-          <label class="fbox span3 listbox"><span class="lbl">The list, one place per line</span>
+          <label class="fbox span3 listbox"><span class="lbl">Way 1 · type your places, one per line</span>
             <textarea id="itinerary" rows="10" spellcheck="false" placeholder="Burleigh Heads National Park
 SkyPoint Observation Deck
 Isle of Capri
@@ -76,17 +80,29 @@ Paddock Bakery
 Restaurants:
 Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
         </div>
+        <p class="note save-note" id="saveNote">Everything you type here is kept in this browser, even if you refresh. <button type="button" class="typelink" id="noteSignIn">Sign in</button> to save it to your account and keep adding to your list bit by bit, from any device.</p>
+
+        <div class="way2">
+          <p class="lbl">Way 2 · rather use a spreadsheet?</p>
+          <ol class="steps">
+            <li><span class="n">1</span>
+              <a class="excel-ticket" href="templates/itinerary-template.xlsx" download style="background-image:url(assets/tickets/h-mustard.webp)"><span>download the<br>excel template</span></a>
+            </li>
+            <li><span class="n">2</span><span class="step-txt">open it in Excel, Numbers or Google Sheets and fill in the <b>Master List</b> tab, one place per row</span></li>
+            <li><span class="n">3</span>
+              <label class="file-ticket">
+                <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.txt,.json,.md" hidden />
+                <img src="assets/tickets/v-15.webp" alt="" />
+                <span>upload<br>it here<small>.xlsx .csv .txt</small></span>
+              </label>
+            </li>
+          </ol>
+          <p class="note">Your places fill into the list above, so you can still tweak them before you go.</p>
+        </div>
 
         <div class="card-foot">
-          <label class="file-ticket">
-            <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.txt,.json,.md" hidden />
-            <img src="assets/tickets/v-15.webp" alt="" />
-            <span>upload<br>file<small>.xlsx .csv .txt</small></span>
-          </label>
-          <a class="excel-ticket" href="templates/itinerary-template.xlsx" download style="background-image:url(assets/tickets/h-mustard.webp)">
-            <span>download the excel<br>itinerary template</span>
-          </a>
-          <button type="button" class="typelink" id="demoBtn">or try demo data</button>
+          <button type="button" class="typelink" id="demoBtn">or just try demo data</button>
+          <button type="button" class="navlink" id="setupSave">Save for later</button>
           <button class="rubber" type="submit">let's go</button>
         </div>
         <p class="note" id="fileHint"></p>
@@ -129,6 +145,7 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
         <p class="type meta" data-meta></p>
       </div>
       <div class="head-links">
+        <button class="navlink" data-act="add">+ Add places</button>
         <button class="navlink" data-act="food">Food pile <span data-foodcount></span></button>
         <button class="navlink" data-act="save">Save</button>
       </div>
@@ -151,10 +168,15 @@ Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
         <p class="type meta" data-meta></p>
       </div>
       <div class="head-links">
+        <span class="sortswitch" id="startTabs" title="How each day starts">
+          <button data-start="fixed" class="on">fixed start</button>
+          <button data-start="flex">flexible</button>
+        </span>
         <span class="sortswitch" id="modeTabs">
           <button data-mode="place" class="on">stop by stop</button>
           <button data-mode="suburb">suburb sort</button>
         </span>
+        <button class="navlink" data-act="add">+ Add places</button>
         <button class="navlink" id="reorganiseBtn">Re-organise</button>
         <button class="navlink" id="clearDaysBtn">Clear days</button>
         <button class="navlink" data-act="food">Food pile <span data-foodcount></span></button>
