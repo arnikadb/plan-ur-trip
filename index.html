@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plan ur Trip</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Archivo:wght@400;500;600&family=Courier+Prime:wght@400;700&family=Homemade+Apple&family=Pinyon+Script&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+<div class="page">
+
+  <nav class="topnav">
+    <div class="nav-l"><button class="navlink" id="homeBtn">Home</button><button class="navlink" id="tripsBtn">My trips</button></div>
+    <button class="logo" id="logoBtn">Plan ur Trip</button>
+    <div class="nav-r"><button class="navlink" id="profileBtn">Sign in</button></div>
+  </nav>
+
+  <!-- 1. HOME -->
+  <section class="screen active" id="screen-home">
+    <div class="home-stage">
+      <div class="postcard-back home-card" aria-hidden="true">
+        <div class="pc-head"><span class="pc-small">This space for writing messages</span><span class="pc-title">POST CARD</span></div>
+        <div class="pc-split">
+          <p class="hand pc-msg">Send me your list of spots. I'll sort it by suburb, start you at the tram stop &amp; leave room for coffee. Wish you were here! xo</p>
+          <div class="pc-addr">
+            <div class="pc-stampbox"></div>
+            <p class="hand">to: you,</p><p class="hand">wherever you're going</p>
+          </div>
+        </div>
+      </div>
+
+      <figure class="polaroid home-pola" aria-hidden="true">
+        <span class="tape t1"></span>
+        <div class="pola-img" id="homeScene"></div>
+        <figcaption class="hand">wish you were here</figcaption>
+      </figure>
+
+      <div class="tag home-tag" aria-hidden="true">
+        <span class="tag-hole"></span>
+        <div class="tag-text"><b>Walk + Tram</b><span>no driving · est. 2026</span><span>made for wandering</span></div>
+      </div>
+
+      <div class="home-title">
+        <h1 class="script big">Plan ur</h1>
+        <button class="go-stamp" id="goBtn" aria-label="Go">
+          <span class="stamp-inner"><small>par avion</small><b>GO</b><small>air mail</small></span>
+        </button>
+        <h1 class="script big">Trip!</h1>
+      </div>
+      <button class="typelink resume" id="resumeBtn" hidden>resume last trip &rarr;</button>
+      <div id="homeStars"></div>
+    </div>
+  </section>
+
+  <!-- 2. LOCATION SELECT -->
+  <section class="screen" id="screen-setup">
+    <form class="setup-wrap" id="setupForm" autocomplete="off">
+      <div class="index-card">
+        <span class="hole h1"></span><span class="hole h2"></span>
+        <div class="card-head">
+          <div><p class="lbl">Welcome to</p><h2 class="script mid">your next trip</h2></div>
+          <div class="duty"><span class="lbl">Stamp</span><div id="destPostmark"></div></div>
+        </div>
+
+        <div class="form-grid">
+          <label class="fbox span2"><span class="lbl">Where to?</span><input id="destination" class="hand-in" placeholder="Gold Coast, QLD" required /></label>
+          <div class="fbox"><span class="lbl">Days</span><span class="hand-in" id="daysPill">0 days</span></div>
+          <label class="fbox"><span class="lbl">Arriving</span><input type="date" id="startDate" class="hand-in" required /></label>
+          <label class="fbox"><span class="lbl">Leaving</span><input type="date" id="endDate" class="hand-in" required /></label>
+          <label class="fbox"><span class="lbl">Day starts</span><input type="time" id="dayStart" class="hand-in" value="09:00" /></label>
+          <label class="fbox span3"><span class="lbl">Staying at (optional)</span><input id="hotel" class="hand-in" placeholder="hotel, airbnb, a mate's couch" /></label>
+          <label class="fbox span3 listbox"><span class="lbl">The list, one place per line</span>
+            <textarea id="itinerary" rows="10" spellcheck="false" placeholder="Burleigh Heads National Park
+SkyPoint Observation Deck
+Isle of Capri
+
+Cafes:
+Paddock Bakery
+
+Restaurants:
+Rick Shores | 3/43 Goodwin Tce, Burleigh Heads"></textarea></label>
+        </div>
+
+        <div class="card-foot">
+          <label class="file-stamp">
+            <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.txt,.json,.md" hidden />
+            <span class="perf"><span class="perf-in">upload file<small>.xlsx · .csv · .txt</small></span></span>
+          </label>
+          <a class="ticket" href="templates/itinerary-template.xlsx" download>
+            <span class="ticket-l">Excel</span><span class="ticket-r">download the<br>itinerary template</span>
+          </a>
+          <button type="button" class="typelink" id="demoBtn">or try demo data</button>
+          <button class="rubber" type="submit">let's go</button>
+        </div>
+        <p class="note" id="fileHint"></p>
+        <p class="note err" id="setupError" hidden></p>
+      </div>
+
+      <aside class="tips tag">
+        <span class="tag-hole"></span>
+        <div class="clip-wrap" id="tipsClip"></div>
+        <p class="lbl">Little notes</p>
+        <ul>
+          <li><b>Name | address</b> if Google might get confused</li>
+          <li>a line like <b>Cafes:</b>, <b>Lunch:</b> or <b>Restaurants:</b> puts the places under it in the food pile</li>
+          <li><b>#cafe #lunch #dinner</b> on any line works too</li>
+          <li><b>~120</b> = spend 120 minutes there</li>
+        </ul>
+      </aside>
+    </form>
+  </section>
+
+  <!-- 3. LOADING -->
+  <section class="screen" id="screen-loading">
+    <div class="sky">
+      <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
+      <svg class="flightpath" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true"><path d="M-20 240 C 200 120, 380 280, 560 150 S 900 60, 1020 90" fill="none" stroke="#2b2622" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round"/></svg>
+      <div class="plane-fly">
+        <svg viewBox="0 0 120 70" width="150" aria-hidden="true"><g fill="#fbf6ea" stroke="#2b2622" stroke-width="1.8" stroke-linejoin="round"><path d="M4 40 L116 6 L48 50 Z"/><path d="M48 50 L116 6 L60 66 Z" fill="#f0b9c6"/><path d="M48 50 L58 44 L60 66"/></g></svg>
+      </div>
+      <div class="loading-copy">
+        <div id="loadPostmark"></div>
+        <h2 class="script mid">planning<span class="dots"></span></h2>
+        <p class="type" id="progressText">warming up the engines</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. SUBURBS -->
+  <section class="screen" id="screen-suburbs">
+    <header class="sheet-head">
+      <div>
+        <p class="lbl">Step 1 · your suburbs</p>
+        <h2 class="script mid trip-title" contenteditable="true" spellcheck="false" data-title>My trip</h2>
+        <p class="type meta" data-meta></p>
+      </div>
+      <div class="head-links">
+        <button class="navlink" data-act="food">Food pile <span data-foodcount></span></button>
+        <button class="navlink" data-act="save">Save</button>
+      </div>
+    </header>
+    <p class="lead">Each folder is a suburb, starting from its nearest tram stop and heading away. Tap <b>change</b> on any folder to leave from somewhere else. When it looks right, press <b>organise</b>.</p>
+    <div class="notice" data-notice hidden></div>
+    <div id="board"></div>
+    <button class="organise-arrow" id="organiseArrow" aria-label="Organise into days">
+      <span class="script">organise</span>
+      <svg class="tri" viewBox="0 0 60 70" width="58" height="68" aria-hidden="true"><path d="M6 5 L55 35 L6 65 Z" stroke-linejoin="round"/></svg>
+    </button>
+  </section>
+
+  <!-- 5. ITINERARY -->
+  <section class="screen" id="screen-itinerary">
+    <header class="sheet-head">
+      <div>
+        <button class="typelink back" id="backToSuburbs">&larr; back to suburbs</button>
+        <h2 class="script mid trip-title" contenteditable="true" spellcheck="false" data-title>My trip</h2>
+        <p class="type meta" data-meta></p>
+      </div>
+      <div class="head-links">
+        <span class="sortswitch" id="modeTabs">
+          <button data-mode="place" class="on">stop by stop</button>
+          <button data-mode="suburb">suburb sort</button>
+        </span>
+        <button class="navlink" id="reorganiseBtn">Re-organise</button>
+        <button class="navlink" id="clearDaysBtn">Clear days</button>
+        <button class="navlink" data-act="food">Food pile <span data-foodcount></span></button>
+        <button class="navlink" data-act="save">Save</button>
+        <button class="rubber small" id="exportBtn">export</button>
+      </div>
+    </header>
+    <div class="folder-tabs" id="viewTabs">
+      <button data-view="calendar" class="on">Calendar</button>
+      <button data-view="day">Day by day</button>
+      <button class="typelink" id="compactBtn">less clutter</button>
+    </div>
+    <div class="notice" data-notice hidden></div>
+    <div id="view"></div>
+  </section>
+
+</div>
+
+<div class="tray" id="tray"></div>
+
+<aside class="panel" id="panel" aria-hidden="true">
+  <span class="hole p1"></span><span class="hole p2"></span>
+  <button class="x-btn" id="panelClose" aria-label="Close">close</button>
+  <div id="panelBody"></div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card postcard-back">
+    <button class="x-btn" id="modalClose" aria-label="Close">close</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div class="swipe-plane" id="swipePlane" aria-hidden="true">
+  <svg viewBox="0 0 120 70" width="96"><g fill="#fbf6ea" stroke="#2b2622" stroke-width="2" stroke-linejoin="round"><path d="M4 40 L116 6 L48 50 Z"/><path d="M48 50 L116 6 L60 66 Z" fill="#f0b9c6"/></g></svg>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="js/config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

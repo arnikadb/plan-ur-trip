@@ -1,0 +1,74 @@
+// All Google lookups go through the Supabase Edge Function "places-proxy".
+// The browser never holds a Google key.
+import { DEMO_PLACES, DEMO_STATIONS } from "./demo.js";
+
+const cfg = window.TRIP_CONFIG || {};
+let supaPromise = null;
+
+export const backendConfigured = () => !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
+
+export function getSupabase() {
+  if (!backendConfigured()) return Promise.resolve(null);
+  if (!supaPromise) {
+    supaPromise = import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm")
+      .then(({ createClient }) => createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY))
+      .catch((e) => { console.error(e); return null; });
+  }
+  return supaPromise;
+}
+
+async function call(body) {
+  const supa = await getSupabase();
+  if (!supa) throw new Error("Backend not connected — add your Supabase details (see README), or try the demo.");
+  const { data, error } = await supa.functions.invoke("places-proxy", { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); msg = j.error || msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function batch(actions) {
+  const out = [];
+  for (let i = 0; i < actions.length; i += 25) {
+    const { results } = await call({ batch: actions.slice(i, i + 25) });
+    out.push(...results);
+  }
+  return out;
+}
+
+/* ---------- public API (real or demo) ---------- */
+export function makeApi(demo) {
+  if (demo) return demoApi;
+  return {
+    async findPlaces(queries, bias) {
+      const res = await batch(queries.map((query) => ({ action: "searchText", query, bias })));
+      return res.map((r) => r?.place || null);
+    },
+    async findStations(points) {
+      const res = await batch(points.map((at) => ({ action: "nearbyStation", at, radius: 2500 })));
+      return res.map((r) => r?.station || null);
+    },
+    async routes(reqs) {
+      const res = await batch(reqs.map((r) => ({ action: "route", from: r.from, to: r.to, mode: r.mode, departAt: r.departAt })));
+      return res.map((r) => (r && r.mins != null ? r : null));
+    },
+  };
+}
+
+const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const demoApi = {
+  async findPlaces(queries) {
+    await new Promise((r) => setTimeout(r, 500));
+    return queries.map((q) => {
+      const n = norm(q.split(",")[0]);
+      const p = DEMO_PLACES.find((x) => norm(x.name) === n) || DEMO_PLACES.find((x) => norm(x.name).includes(n) || n.includes(norm(x.name)));
+      return p ? { ...p, placeId: "demo-" + norm(p.name), mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name + " " + p.suburb)}` } : null;
+    });
+  },
+  async findStations(points, names) {
+    return points.map((_, i) => DEMO_STATIONS[names?.[i]] || null);
+  },
+  async routes() { return []; }, // demo uses estimates
+};
