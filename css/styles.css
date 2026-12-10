@@ -608,11 +608,14 @@ button.nb-flag:hover { background: color-mix(in srgb, var(--fc) 70%, var(--white
 #board .folder.flash { animation: flash 1.2s ease; }
 @keyframes flash { 0%, 100% { box-shadow: var(--paper-shadow); } 30% { box-shadow: 0 0 0 4px var(--sc), var(--paper-shadow); } }
 
-.nb-flags { gap: 4px 10px; margin: -6px 0 10px; }
+/* small pennants tucked in the card's top-right corner, under the tape ticket */
+#board .folder { position: relative; }
+.nb-flags { position: absolute; top: 46px; right: 8px; z-index: 2; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 2px; margin: 0; max-width: 150px; }
 .nb-pennant { display: inline-flex; flex-direction: column; align-items: flex-start; cursor: pointer; transform-origin: 8% 90%; transition: transform .2s; }
 .nb-pennant:hover { transform: rotate(-4deg); }
 .nb-pennant:hover .pennant path:nth-of-type(3) { filter: brightness(1.06); }
 .nb-pennant .pennant { display: block; margin-left: -6px; }
-.nb-note { font-family: var(--type); font-size: 10.5px; color: var(--ink-soft); margin: -4px 0 0 14px; }
+.nb-note { font-family: var(--type); font-size: 10px; color: var(--ink-soft); margin: -3px 0 0 12px; }
 .nb-mini { display: flex; align-items: center; gap: 4px; font-family: var(--type); font-size: 10.5px; color: var(--ink-soft); margin-top: 4px; }
 .nb-mini .pennant { flex: 0 0 auto; }
+#board .folder:has(.nb-flags) h3 { padding-right: 140px; }

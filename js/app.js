@@ -54,7 +54,7 @@ function show(id) {
   try { localStorage.setItem("planurtrip.screen", id); } catch { /* ignore */ }
   $$(".screen").forEach((s) => s.classList.toggle("active", s.id === "screen-" + id));
   $("#tray").classList.toggle("show", id === "itinerary");
-  $("#saveTicket").hidden = id === "loading";
+  $("#saveTicket").hidden = id === "loading" || id === "home";
   syncTraySpace();
   window.scrollTo(0, 0);
   if (trip && (id === "suburbs" || id === "itinerary")) render();
@@ -483,7 +483,7 @@ function renderBoard() {
       <span class="folder-tab lbl">${String(subs.indexOf(s) + 1).padStart(2, "0")} · suburb</span>
       <img class="sub-tk" src="${tk(col(s))}" alt="" />
       <h3>${h(s.name)}</h3>
-      ${nb.length ? `<div class="nb-flags">${nb.map((n) => `<button class="nb-pennant" data-goto="${h(n.other.name)}" aria-label="${h(s.name)} is nearby ${h(n.other.name)}, ${n.mins} minute walk" title="${h(n.from.name)} to ${h(n.to.name)}">${pennant(`${s.name} is nearby`, n.other.name, HEX[col(n.other)])}<span class="nb-note">${n.mins} min walk between them</span></button>`).join("")}</div>` : ""}
+      ${nb.length ? `<div class="nb-flags">${nb.map((n) => `<button class="nb-pennant" data-goto="${h(n.other.name)}" aria-label="${h(s.name)} is nearby ${h(n.other.name)}, ${n.mins} minute walk" title="${h(n.from.name)} to ${h(n.to.name)}">${pennant("is nearby", n.other.name, HEX[col(n.other)], { w: 138, compact: true })}<span class="nb-note">${n.mins} min walk</span></button>`).join("")}</div>` : ""}
       ${(() => { const st = startOf(s); return `<div class="stub"><span class="stub-ico">${st ? stopIcon(st.kind, 18) : icon.pin(18)}</span><div class="stub-txt"><small class="lbl">leave from</small><b>${h(st ? st.name : "the middle of " + s.name)}</b><small>${st?.kind === "custom" ? "your pick" : st ? `nearest ${st.kind === "train" ? "station" : st.kind === "ferry" ? "ferry stop" : st.kind + " stop"}` : "no stop close by"} · ~${dur(suburbLoad(trip, s))} all up</small></div><button class="stub-edit" data-start="${h(s.name)}">change</button></div>`; })()}
       ${onDays.length ? `<p class="days-on">on ${onDays.map(({ d, i }) => dayLabel(d.date, i)).join(", ")}</p>` : ""}
       <ol class="stops">${list || `<li class="mt type">no sights here, only food</li>`}</ol>

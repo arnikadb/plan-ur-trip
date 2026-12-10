@@ -64,10 +64,12 @@ export const seaScene = () => `<svg viewBox="0 0 200 150" width="100%" height="1
 </svg>`;
 
 /** A little pennant on a pole (original drawing): suburb colour, red ink outline, "X is nearby" over "Y". */
-export function pennant(top, bottom, color, { w = 230, label = true } = {}) {
+export function pennant(top, bottom, color, { w = 230, label = true, compact = false } = {}) {
   const e = (t) => String(t).toUpperCase().replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const big = e(bottom), small = e(top);
-  const size = Math.max(10, Math.min(19, 175 / Math.max(big.length, 7)));
+  // compact flags are drawn small, so their lettering is scaled up inside the flag to stay readable
+  const size = compact ? Math.max(14, Math.min(26, 190 / Math.max(big.length, 7))) : Math.max(10, Math.min(19, 175 / Math.max(big.length, 7)));
+  const sm = compact ? 12.5 : 8.5;
   // squeeze long lines so they stay inside the flag as it narrows
   const fit = (str, fs, room) => (str.length * fs * 0.56 > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : "");
   return `<svg class="pennant" width="${w}" height="${Math.round(w * 0.42)}" viewBox="0 0 200 84" aria-hidden="true">
@@ -76,8 +78,8 @@ export function pennant(top, bottom, color, { w = 230, label = true } = {}) {
       <path d="M10 14 L14 16 M10 20 L14 21 M11 66 L14 67" stroke="#3a3530" stroke-width="2" stroke-linecap="round"/>
       <path d="M18 10 C 70 0, 120 18, 197 21 C 150 34, 110 54, 18 66 C 24 48, 22 30, 18 10 Z" fill="${color}" stroke="#b8442f" stroke-width="2.4" stroke-linejoin="round"/>
       ${label ? `<g transform="rotate(-3 28 36)" fill="#fbf6ea" font-family="Archivo Narrow, sans-serif" font-weight="700">
-        <text x="27" y="29" font-size="8.5" letter-spacing="1"${fit(small, 8.5, 110)}>${small}</text>
-        <text x="27" y="${32 + size * 0.9}" font-size="${size}" letter-spacing="1.4"${fit(big, size, 112)}>${big}</text></g>` : ""}
+        <text x="27" y="${compact ? 30 : 29}" font-size="${sm}" letter-spacing="${compact ? 0.4 : 1}"${fit(small, sm, 110)}>${small}</text>
+        <text x="27" y="${(compact ? 33 : 32) + size * 0.9}" font-size="${size}" letter-spacing="${compact ? 0.6 : 1.4}"${fit(big, size, 112)}>${big}</text></g>` : ""}
     </g>
   </svg>`;
 }
